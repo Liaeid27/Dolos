@@ -125,7 +125,7 @@ Bei Assetto Corsa Competizione aktiviert Dolos für den Konsolenstart den Gamepa
 
 Ab Build 341 weckt Dolos den im Setup ausgewählten PC bereits zu Beginn des Startfilms. Die Option **PC mit dem Startfilm wecken** ist im letzten Einrichtungsschritt standardmäßig aktiv. Dolos TV nutzt die gespeicherte Netzwerkadresse und MAC-Adresse für Wake-on-LAN. Der PC muss das Aufwecken aus dem gewünschten Energiezustand unterstützen. Dolos Remote nutzt den im Setup hinterlegten Weckdienst. Während der PC hochfährt, läuft der Film weiter und Dolos verbindet sich automatisch.
 
-## Build 344
+## Build 345
 
 Nach 30 Sekunden ohne erkanntes Spielbild lässt sich unter **Bildoptionen → Spielfenster auswählen** ein sichtbares Fenster auf dem gekoppelten Windows-PC wählen. Die Zuordnung gilt für den aktuellen Stream. Für ein eigenes Spiel mit vorgeschaltetem Launcher kann der Eintrag in `Eigene-Spiele.json` den absoluten Pfad zum eigentlichen Spielprozess als `window_exe` enthalten. `exe` bleibt der Pfad des Programms, das Apollo startet.
 
