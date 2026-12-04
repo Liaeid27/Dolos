@@ -39,3 +39,4 @@ body.art .homeSeal,body[data-page="store"] .homeSeal{display:none}
 #rail{overflow-anchor:none}.tile.current{will-change:auto}
 
 body[data-page="home"] header{position:fixed;inset:0 0 auto;z-index:1}body[data-page="home"] #home{padding-top:12vh} @media(max-aspect-ratio:1/1){body[data-page="home"] #home{padding-top:10vh}}
+body.gta-preview[data-page=product] .wall{background-size:contain;background-repeat:no-repeat;transform:none;animation:none} body.gta-preview[data-page=product] #shots img{object-fit:contain;background:#10141e}

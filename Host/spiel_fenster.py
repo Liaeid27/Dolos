@@ -11,6 +11,7 @@ from dolos_pc import CUSTOM
 import json
 last=0
 targets={}
+window_targets={}
 def foreground_path(hwnd=None):
     user,kernel=ctypes.windll.user32,ctypes.windll.kernel32
     user.GetForegroundWindow.restype=wt.HWND
@@ -27,7 +28,7 @@ def foreground_path(hwnd=None):
     finally:
         kernel.CloseHandle.argtypes=[wt.HANDLE];kernel.CloseHandle(process)
 def targets_now():
-    global targets,last
+    global targets,window_targets,last
     if time.monotonic()-last<12 and targets:return targets
     steam=steam_path();result={}
     for lib in read_vdf(steam/"steamapps/libraryfolders.vdf")["libraryfolders"].values():
@@ -41,10 +42,14 @@ def targets_now():
         for item in shortcuts.values():
             g={k.lower():v for k,v in item.items()};exe=Path(g.get("exe","").strip('"'))
             if exe.is_file():result[str(((g["appid"]&0xffffffff)<<32)|0x02000000)]=(exe.resolve(),False)
+    windows={}
     if CUSTOM.is_file():
         for game in json.loads(CUSTOM.read_text(encoding="utf-8")):
             key=hashlib.sha256(game["name"].strip().encode()).hexdigest()[:24]
             result[key]=(Path(game["exe"]).resolve(),False)
+            if game.get("window_exe"):
+                windows[key]=Path(game["window_exe"]).resolve()
+    window_targets=windows
     targets=result;last=time.monotonic();return result
 class MonitorInfo(ctypes.Structure):
     _fields_=[("size",wt.DWORD),("monitor",wt.RECT),("work",wt.RECT),("flags",wt.DWORD)]
@@ -189,6 +194,33 @@ def hotline_window_file():
     documents=documents_folder()
     return documents/"My Games/HotlineMiami2/window.dat" if documents is not None else None
 
+def visible_windows():
+    """List visible, titled top-level windows. PID prevents using a recycled handle."""
+    user=ctypes.windll.user32
+    rows=[]
+    callback=ctypes.WINFUNCTYPE(wt.BOOL,wt.HWND,wt.LPARAM)
+    @callback
+    def visit(hwnd,_):
+        handle=wt.HWND(hwnd)
+        if not user.IsWindowVisible(handle):return True
+        title=ctypes.create_unicode_buffer(256)
+        user.GetWindowTextW(handle,title,len(title))
+        if not title.value.strip() or title.value.casefold() in ("program manager","d3dproxywindow","default ime","msctfime ui"):
+            return True
+        pid=wt.DWORD();user.GetWindowThreadProcessId(handle,ctypes.byref(pid))
+        if pid.value:
+            rows.append({"id":f"{hwnd}:{pid.value}","title":title.value})
+        return True
+    user.EnumWindows(visit,0)
+    return rows
+
+def selected_window(identity):
+    if not identity:return None
+    for row in visible_windows():
+        if row["id"]==identity:
+            return wt.HWND(int(identity.split(":",1)[0]))
+    return None
+
 def game_window(key,background=False):
     target=targets_now().get(key)
     if not target:return None
@@ -201,7 +233,8 @@ def game_window(key,background=False):
         rect=wt.RECT()
         if not u.IsIconic(handle) and (not u.GetClientRect(handle,ctypes.byref(rect)) or rect.right<320 or rect.bottom<180):return False
         path=foreground_path(hwnd)
-        return path and (path.is_relative_to(target[0]) if target[1] else path==target[0]) and not any(
+        window_exe=window_targets.get(key)
+        return path and (path==window_exe if window_exe else path.is_relative_to(target[0]) if target[1] else path==target[0]) and not any(
             x in path.stem.casefold() for x in ("crashreport","launcher","unins","setup","redist"))
     u.GetAncestor.argtypes=[wt.HWND,wt.UINT];u.GetAncestor.restype=wt.HWND
     if foreground and matches(foreground):
@@ -219,13 +252,13 @@ def game_window(key,background=False):
     u.EnumWindows(visit,0)
     return wt.HWND(max(windows)[1]) if windows else None
 
-def screen(key,prepare=False,require_virtual=False):
+def screen(key,prepare=False,require_virtual=False,selection=None):
     u=ctypes.windll.user32
     dpi=getattr(u,"SetThreadDpiAwarenessContext",None)
     if dpi:dpi.restype=wt.HANDLE
     previous=dpi(wt.HANDLE(-4)) if dpi else None
     try:
-        handle=game_window(key,True)
+        handle=selected_window(selection) or game_window(key,True)
         if not handle:return False
         info=capture_monitor(require_virtual) if require_virtual else capture_monitor()
         if not info:return False

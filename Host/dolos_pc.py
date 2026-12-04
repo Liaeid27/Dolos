@@ -30,6 +30,10 @@ def host_entries(path=CUSTOM):
              "uuid":str(uuid.uuid5(uuid.NAMESPACE_URL,"dolos/windows/"+str(exe).casefold())).upper(),
              "virtual-display":True,"aster-managed":True}
         if game.get("cover"):row["image-path"]=game["cover"]
+        if game.get("gamepad") in ("x360","ds4"):
+            row["gamepad"]=game["gamepad"]
+        if game.get("wait_for_launcher") is True:
+            row.update({"auto-detach":False,"wait-all":False,"allow-client-commands":False,"elevated":False})
         rows.append(row)
     return rows
 

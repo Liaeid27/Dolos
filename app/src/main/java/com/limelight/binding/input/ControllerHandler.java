@@ -1237,6 +1237,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         // Take the context's controller number and fuse all inputs with the same number
         short controllerNumber = originalContext.controllerNumber;
+        // A state packet without its own slot tells Apollo to disconnect it.
+        // Some Android controller contexts use player one without reserving a slot.
+        short activeControllerMask = (short)(getActiveControllerMask() | (1 << controllerNumber));
         int inputMap = 0;
         byte leftTrigger = 0;
         byte rightTrigger = 0;
@@ -1331,11 +1334,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 }
             }
 
-            conn.sendControllerInput(controllerNumber, getActiveControllerMask(),
+            conn.sendControllerInput(controllerNumber, activeControllerMask,
                     (short)0, (byte)0, (byte)0, (short)0, (short)0, (short)0, (short)0);
         }
         else {
-            conn.sendControllerInput(controllerNumber, getActiveControllerMask(),
+            conn.sendControllerInput(controllerNumber, activeControllerMask,
                     inputMap,
                     leftTrigger, rightTrigger,
                     leftStickX, leftStickY,

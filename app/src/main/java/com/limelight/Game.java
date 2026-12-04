@@ -1374,6 +1374,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
     private boolean manualPicture;
     private String screenKey="";
+    private final String windowView=java.util.UUID.randomUUID().toString();
+    private static final long WINDOW_PICKER_DELAY_MS=30_000;
+    private boolean windowPickerAvailable,loadingWindows;
     private volatile String gameSession;
     private volatile boolean managedLaunchReady;
     private volatile boolean closingGame;
@@ -1390,10 +1393,52 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     }
     private String foregroundPath(boolean virtual){
-        String path="/foreground/"+screenKey;
+        String path="/foreground/"+screenKey+"?view="+windowView;
         String session=gameSession;
-        if(session!=null)return path+"?session="+android.net.Uri.encode(session)+(virtual?"&virtual=1":"");
-        return path+(virtual?"?virtual=1":"");
+        if(session!=null)path+="&session="+android.net.Uri.encode(session);
+        return path+(virtual?"&virtual=1":"");
+    }
+
+    private org.json.JSONObject windowRequest(String action,boolean virtual) throws org.json.JSONException {
+        return new org.json.JSONObject().put("action",action).put("virtual",virtual)
+            .put("session",gameSession).put("view",windowView);
+    }
+
+    private void chooseGameWindow(String host,String pin,String token,boolean virtual){
+        if(loadingWindows||isFinishing()||closingGame)return;
+        loadingWindows=true;
+        new Thread(()->{
+            try{
+                org.json.JSONArray rows=ControlLink.request(host,"/screen/"+screenKey,
+                    windowRequest("windows",virtual),pin,token).getJSONArray("windows");
+                String[] names=new String[rows.length()];
+                String[] ids=new String[rows.length()];
+                for(int i=0;i<rows.length();i++){
+                    names[i]=rows.getJSONObject(i).getString("title");
+                    ids[i]=rows.getJSONObject(i).getString("id");
+                }
+                runOnUiThread(()->{
+                    loadingWindows=false;
+                    if(isFinishing()||closingGame||stopCurtainMonitor||!windowPickerAvailable)return;
+                    if(names.length==0){Toast.makeText(this,"Keine sichtbaren Fenster auf dem PC.",Toast.LENGTH_LONG).show();return;}
+                    pictureOptions=new android.app.AlertDialog.Builder(this).setTitle("Spielfenster auswählen")
+                        .setItems(names,(dialog,index)->new Thread(()->{
+                            try{
+                                org.json.JSONObject result=ControlLink.request(host,"/screen/"+screenKey,
+                                    windowRequest("choose-window",virtual).put("window",ids[index]),pin,token);
+                                if(!result.optBoolean("accepted"))throw new java.io.IOException();
+                            }catch(Exception e){runOnUiThread(()->Toast.makeText(this,
+                                "Fenster nicht mehr verfügbar. Bitte erneut auswählen.",Toast.LENGTH_LONG).show());}
+                        },"Dolos-Select-Window").start())
+                        .setNegativeButton("Abbrechen",null).create();
+                    pictureOptions.setOnDismissListener(dialog->pictureOptions=null);
+                    pictureOptions.show();
+                });
+            }catch(Exception e){runOnUiThread(()->{
+                loadingWindows=false;
+                if(!isFinishing())Toast.makeText(this,"Fensterliste nicht verfügbar. Dolos-PC prüfen.",Toast.LENGTH_LONG).show();
+            });}
+        },"Dolos-List-Windows").start();
     }
     private void setGamePictureVisible(boolean visible) {
         // Leave the decoder surface in place during window transitions.
@@ -1403,13 +1448,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             launchCurtain.animate().alpha(0f).setDuration(180).withEndAction(()->launchCurtain.setVisibility(View.GONE)).start();
         }
     }
-    private void showPictureOptions(String host,String pin,String token){
+    private void showPictureOptions(String host,String pin,String token,boolean virtual){
         if(isFinishing()||checkingTerms||pictureOptions!=null)return;
+        final boolean canChoose=windowPickerAvailable;
         pictureOptions=ConsoleDock.panel(this,"Spielbild prüfen",null,
-            new String[]{"Weiter warten","Steam-Nutzungsbedingungen prüfen","Stream direkt ansehen (Desktop möglich)","Zur Bibliothek"},i->{
+            canChoose?new String[]{"Weiter warten","Steam-Nutzungsbedingungen prüfen","Stream direkt ansehen (Desktop möglich)","Zur Bibliothek","Spielfenster auswählen"}
+                     :new String[]{"Weiter warten","Steam-Nutzungsbedingungen prüfen","Stream direkt ansehen (Desktop möglich)","Zur Bibliothek"},i->{
                 if(i==1)checkLaunchTerms(host,pin,token);
                 else if(i==2){manualPicture=true;setGamePictureVisible(true);streamView.requestFocus();}
                 else if(i==3)returnToLibrary();
+                else if(i==4)chooseGameWindow(host,pin,token,virtual);
             },-1);
         pictureOptions.setOnDismissListener(dialog->pictureOptions=null);
     }
@@ -1432,7 +1480,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         final android.widget.Button exit=new android.widget.Button(this);exit.setText("Zur Startseite　 ·　 Spielmenü-Taste halten");exit.setAllCaps(false);
         exit.setOnClickListener(v->{
             if (Boolean.TRUE.equals(exit.getTag())) {
-                showPictureOptions(host,pin,token);
+                showPictureOptions(host,pin,token,virtual);
             } else returnToLibrary();
         });
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL);
@@ -1446,7 +1494,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }catch(Exception e){runOnUiThread(()->ConsoleDock.show(this,e.getMessage(),new String[]{"Zur Startseite"},i->returnToLibrary()));return;}
             boolean previous=false,wasRunning=false;int closedSamples=0;long prepared=0;
             long waitingSince=android.os.SystemClock.elapsedRealtime();
-            boolean revealed=false,offeredPictureOptions=false;String lastTerms="";
+            boolean revealed=false,offeredPictureOptions=false,offeredWindowPicker=false;String lastTerms="";
             long baseline=0,visibleSince=0;
             SurfaceProbe probe=null;
             while(!stopCurtainMonitor){
@@ -1472,7 +1520,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     }
                     if(!closingGame&&!visible&&(previous||android.os.SystemClock.elapsedRealtime()-prepared>1200)){
                         prepared=android.os.SystemClock.elapsedRealtime();
-                        visible=ControlLink.request(host,"/screen/"+screenKey,new org.json.JSONObject().put("action","prepare").put("virtual",virtual).put("session",gameSession),pin,token).optBoolean("visible");
+                        visible=ControlLink.request(host,"/screen/"+screenKey,windowRequest("prepare",virtual),pin,token).optBoolean("visible");
                     }
                 }catch(Exception ignored){
                     // A delayed status request does not by itself mean the game left the display.
@@ -1509,16 +1557,22 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 if(!visible||show)offeredPictureOptions=false;
                 else if(offerOptions)offeredPictureOptions=true;
                 final boolean delayed=!show&&android.os.SystemClock.elapsedRealtime()-waitingSince>22000;
+                final boolean canChoose=!visible&&now-waitingSince>=WINDOW_PICKER_DELAY_MS;
+                final boolean offerWindowPicker=canChoose&&!offeredWindowPicker;
+                if(show)offeredWindowPicker=false;
+                else if(offerWindowPicker)offeredWindowPicker=true;
                 final boolean gameRunning=wasRunning,waitingForDecoder=visible&&!show;final String launchStage=stage;
                 final boolean changed=previous!=visible;runOnUiThread(()->{
                     if(stopCurtainMonitor||closingGame||isFinishing())return;
+                    windowPickerAvailable=canChoose;
                     if(delayed&&!launchStage.isEmpty())exit.setText(launchStage+"　 ·　 Zur Startseite");
                     else if(delayed)exit.setText(gameRunning?"Spiel läuft · Warte auf das Bild am Stream-Display　 ·　 Zur Startseite":"Warte auf das Spielfenster　 ·　 Startdialog prüfen");
                     exit.setTag(delayed);
                     if(delayed && waitingForDecoder)exit.setText("Spielfenster bereit · Videobild prüfen");
                     else if(delayed && gameRunning)exit.setText("Spiel läuft · Bildoptionen öffnen");
+                    if(canChoose)exit.setText("Spielfenster auswählen · Bildoptionen");
                     if(show){manualPicture=false;if(pictureOptions!=null)pictureOptions.dismiss();}
-                    if(offerOptions&&!manualPicture)showPictureOptions(host,pin,token);
+                    if((offerOptions||offerWindowPicker)&&!manualPicture)showPictureOptions(host,pin,token,virtual);
                     if(manualPicture)return;
                     boolean covered=launchCurtain.getVisibility()==View.VISIBLE;
                     setGamePictureVisible(show);

@@ -156,6 +156,7 @@ function art(box,g,skipAtlas=false){
  im.src=urls.shift();box.prepend(im);
 }
 function background(g){
+ document.body.classList.toggle("gta-preview",g?.name==="Grand Theft Auto VI");
  if(window.remoteWall){remoteWall(g);return;}
  const key=g?.id||"";if(key===lastWall)return;lastWall=key;const token=++wallToken,walls=document.querySelectorAll(".wall");
  if(!g||(!g.art&&!g.hero&&!g.steamId)){walls.forEach(w=>w.classList.remove("lit"));document.body.classList.remove("art");return}

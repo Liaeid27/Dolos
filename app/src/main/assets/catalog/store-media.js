@@ -5,9 +5,20 @@ function trustedMedia(value){
  try{const u=new URL(value);return u.protocol==="https:"&&u.hostname.endsWith(".steamstatic.com")?u.href:""}catch(e){return ""}
 }
 let pcMedia={};
-function receiveMedia(rows){pcMedia=rows;if(atlasHost)try{localStorage.setItem("dolos.media."+atlasHost,JSON.stringify(rows))}catch(e){}}
+function detailId(g){return /^\d{1,10}$/.test(g?.steamId||"")?g.steamId:controlData.storeLinks?.[g?.name]}
+function receiveMedia(rows){
+ const game=page==="product"?product:page==="home"?current():null,id=detailId(game);
+ const changed=id&&JSON.stringify(pcMedia[id])!==JSON.stringify(rows[id]);
+ pcMedia=rows;
+ if(atlasHost)try{localStorage.setItem("dolos.media."+atlasHost,JSON.stringify(rows))}catch(e){}
+ if(changed&&$("#cinema").hidden){
+  if(page==="product")loadProduct(game);
+  scheduleTrailer(game,page);
+ }
+}
 function detailsFor(g){
- const id=/^\d{1,10}$/.test(g?.steamId||"")?g.steamId:controlData.storeLinks?.[g?.name];if(!/^\d{1,10}$/.test(id||""))return Promise.resolve(null);
+ const id=detailId(g);if(!/^\d{1,10}$/.test(id||""))return Promise.resolve(null);
+ if(controlData.linkedMedia?.[id])return Promise.resolve(controlData.linkedMedia[id]);
  if(pcMedia[id])return Promise.resolve(pcMedia[id]);
  if(!storeDetails.has(id)){
   const result=fetch("/metadata/"+id).then(r=>r.json()).then(raw=>{
@@ -32,7 +43,18 @@ function playFilm(video,url,silent){
    hlsScript.then(ok=>{if(!ok){hlsScript=null;video.dataset.nativeFallback="1"}if(epoch===mediaEpoch)playFilm(video,url,silent)});return;
  }
  if(!silent){ducked=true;native("filmaudio")}const epoch=mediaEpoch;const homeAudio=silent&&page==="home"&&window.tvTrailerAudio;video.muted=silent&&!homeAudio;video.loop=false;
- function fail(){if(epoch!==mediaEpoch)return;stopMedia();if(!silent){document.getElementById("cinema").hidden=true;const label=document.getElementById("synopsis");label.textContent="Trailer derzeit nicht abspielbar. "+label.textContent;document.getElementById("watchTrailer").focus()}}
+ function fail(){
+  if(epoch!==mediaEpoch)return;stopMedia();
+  if(silent)return;
+  $("#cinema").hidden=true;
+  const watch=$("#watchTrailer"),label=$("#synopsis");
+  if(product?.name==="Grand Theft Auto VI"){
+   watch.textContent="Trailer bei Rockstar öffnen";
+   watch.onclick=()=>native("rockstartrailer");
+  }
+  label.textContent="Trailer derzeit nicht abspielbar. "+label.textContent;
+  watch.focus();
+ }
  video.onplaying=()=>{if(homeAudio&&!ducked){ducked=true;native("filmaudio")}const reveal=()=>{if(epoch===mediaEpoch)video.classList.add("playing")};if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(reveal);else reveal()};
  video.onended=()=>{if(!silent){closeCinema();return}video.classList.remove("playing");setTimeout(()=>{if(epoch===mediaEpoch)stopMedia()},1200)};video.onerror=fail;
  const start=()=>{if(epoch===mediaEpoch)video.play().catch(fail)};
@@ -57,11 +79,13 @@ function scheduleTrailer(g,where="home"){
 }
 function loadProduct(g){
  const desc=$("#synopsis"),shots=$("#shots"),watch=$("#watchTrailer");
- desc.textContent="";shots.replaceChildren();watch.hidden=true;
+ desc.textContent="";shots.replaceChildren();watch.hidden=true;watch.textContent="Trailer ansehen";
  detailsFor(g).then(d=>{
   if(page!=="product"||product!==g)return;
   desc.textContent=d?[d.genre,d.description].filter(Boolean).join("  ·  "):"Für diesen Titel sind keine weiteren Store-Informationen verfügbar.";
-  if(!window.remoteWall&&d?.shots?.length&&!g.hero&&!document.body.classList.contains("art")){
+  if(g.name==="Grand Theft Auto VI"&&d?.header&&g.hero!==d.header){
+   g.hero=d.header;lastWall=null;background(g)
+  }else if(!window.remoteWall&&d?.shots?.length&&!g.hero&&!document.body.classList.contains("art")){
    g.hero=d.shots[0].full;lastWall=null;background(g)
   }
   for(const shot of d?.shots||[]){
@@ -69,6 +93,9 @@ function loadProduct(g){
    thumb.append(im);shots.append(thumb);thumb.onclick=()=>{stopMedia();cinemaOrigin=thumb;$("#largeShot").src=shot.full;$("#largeShot").hidden=false;$("#featureTrailer").hidden=true;$("#cinema").hidden=false;$("#leaveCinema").focus()}
   }
   if(d?.movie){watch.hidden=false;watch.onclick=()=>{stopMedia();cinemaOrigin=watch;$("#largeShot").hidden=true;$("#featureTrailer").hidden=false;$("#cinema").hidden=false;$("#leaveCinema").focus();playFilm($("#featureTrailer"),d.movie,false)}}
+  else if(g.name==="Grand Theft Auto VI"){
+   watch.hidden=false;watch.textContent="Trailer bei Rockstar öffnen";watch.onclick=()=>native("rockstartrailer");
+  }
  })
 }
 function closeCinema(){stopMedia();$("#cinema").hidden=true;$("#largeShot").hidden=true;(cinemaOrigin||$("#launch")).focus();resumeAmbient()}

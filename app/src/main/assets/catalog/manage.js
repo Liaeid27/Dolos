@@ -21,7 +21,13 @@ function controlState(data){
      if(changedArt.size||previousAtlas!==atlasRev)try{localStorage.setItem("dolos.artwork."+atlasHost,JSON.stringify({art:data.pcArtwork,atlas:data.coverAtlas}))}catch(e){}
    }
  }else if(controlData.pcArtwork)data.pcArtwork=previousArt;
+ const productLinkBefore=page==="product"?detailId(product):null;
+ const productMediaBefore=controlData.linkedMedia?.[productLinkBefore];
  controlData=data;renderSaveInfo();
+ if(page==="product"&&$("#cinema").hidden&&(productLinkBefore!==detailId(product)||
+    JSON.stringify(productMediaBefore)!==JSON.stringify(controlData.linkedMedia?.[detailId(product)]))){
+   loadProduct(product);scheduleTrailer(product,"product");
+ }
  let coversChanged=false;
  if(data.covers)for(const g of items){const value=data.covers[g.steamId||g.name];if(typeof value==="boolean"&&g.hasCover!==value){g.hasCover=value;coversChanged=true}}
  let stateChanged=false;

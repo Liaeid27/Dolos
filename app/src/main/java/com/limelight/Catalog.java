@@ -1,5 +1,7 @@
 package com.limelight;
 
+import android.widget.Toast;
+
 import android.app.Dialog;
 import android.net.Uri;
 import android.view.KeyEvent;
@@ -129,6 +131,12 @@ final class Catalog {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
                 Uri uri=request.getUrl();
                 String cdn=uri.getHost(),mediaPath=uri.getPath();
+                if ("https".equals(uri.getScheme()) && (uri.getPort()==-1 || uri.getPort()==443) && mediaPath!=null) {
+                    if ("www.rockstargames.com".equals(cdn) &&
+                        mediaPath.matches("/VI/_next/static/media/[A-Za-z0-9._~-]+\\.(jpg|jpeg|png|webp)")) return null;
+                    if ("media-rockstargames-com.akamaized.net".equals(cdn) &&
+                        "/VI/downloads/videos/GTAVI_Launch_Trailer/GTAVI_Launch_Trailer.mp4".equals(mediaPath)) return null;
+                }
                 if("https".equals(uri.getScheme()) && cdn!=null &&
                    cdn.endsWith(".steamstatic.com") && mediaPath!=null && mediaPath.matches("/(?:store_item_assets/steam/apps|steam/apps)/.+\\.(?i:jpg|jpeg|png|webp)")){
                     try{return RemoteMedia.fetch(home.host,uri.toString(),false);}
@@ -180,7 +188,12 @@ final class Catalog {
                 if(!"aster".equals(u.getScheme()))return true;
                 AppView.AppObject g=entries.get(u.getLastPathSegment());
                 String action=u.getHost();
-                if(("filmaudio".equals(action)||"menuaudio".equals(action))&&home.host instanceof AppView)((AppView)home.host).setFilmAudio("filmaudio".equals(action));
+                if("rockstartrailer".equals(action)){
+                    try{home.host.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        Uri.parse("https://www.rockstargames.com/videos/76orsa95?resolution=1080p")));}
+                    catch(android.content.ActivityNotFoundException e){Toast.makeText(home.host,"Kein Browser für den Trailer verfügbar.",Toast.LENGTH_LONG).show();}
+                }
+                else if(("filmaudio".equals(action)||"menuaudio".equals(action))&&home.host instanceof AppView)((AppView)home.host).setFilmAudio("filmaudio".equals(action));
                 else if("close".equals(action))home.host.finish();
                 else if("studio".equals(action))ConsoleStudio.open(home.host,u.getLastPathSegment(),home.host.getIntent().getStringExtra(AppView.UUID_EXTRA),home.host.getSharedPreferences("studio",0).getString("lastHost",null));
                 else if("settings".equals(action))ConsoleStudio.open(home.host,"video",home.host.getIntent().getStringExtra(AppView.UUID_EXTRA),home.host.getSharedPreferences("studio",0).getString("lastHost",null));

@@ -8,6 +8,8 @@ import android.view.*;
 import android.widget.*;
 
 final class ConsoleBoot {
+    private static final String GTA_VI="Grand Theft Auto VI";
+    private static final String GTA_VI_LANDSCAPE="https://www.rockstargames.com/VI/_next/static/media/GTAVI_Official_Cover_Art_Landscape.03y6bcce9e2jr.jpg";
     static FrameLayout curtain(Activity a,String title) {
         FrameLayout layer=new FrameLayout(a);
         layer.setBackgroundColor(0xff101724);layer.addView(new ConsoleHome.Horizon(a));
@@ -21,7 +23,10 @@ final class ConsoleBoot {
         return layer;
     }
     static void gameArt(Game activity,FrameLayout layer){
-        Intent intent=activity.getIntent();String id=Catalog.steamId(intent.getStringExtra(Game.EXTRA_APP_NAME)==null?"":intent.getStringExtra(Game.EXTRA_APP_NAME));
+        Intent intent=activity.getIntent();
+        String title=intent.getStringExtra(Game.EXTRA_APP_NAME);
+        boolean gta=GTA_VI.equals(title);
+        String id=Catalog.steamId(title==null?"":title);
         String uuid=intent.getStringExtra(Game.EXTRA_PC_UUID);
         if(uuid==null)return;
         new Thread(()->{
@@ -56,6 +61,12 @@ final class ConsoleBoot {
                     }
                 }
             }catch(Exception ignored){}
+            if(gta){
+                try(java.io.InputStream in=RemoteMedia.fetch(activity,GTA_VI_LANDSCAPE,false).getData()){
+                    android.graphics.Bitmap landscape=android.graphics.BitmapFactory.decodeStream(in);
+                    if(landscape!=null)bitmap=landscape;
+                }catch(Exception ignored){}
+            }
             if(bitmap==null && id.matches("[0-9]{1,10}")){
                 try(java.io.InputStream in=RemoteMedia.fetch(activity,"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/"+id+"/header.jpg",false).getData()){bitmap=android.graphics.BitmapFactory.decodeStream(in);}catch(Exception ignored){}
             }
@@ -67,7 +78,9 @@ final class ConsoleBoot {
         if(image==null||activity.isFinishing()||activity.isDestroyed())return;
         ImageView backdrop=layer.findViewWithTag("gameArt");
         if(backdrop==null){
-            backdrop=new ImageView(activity);backdrop.setTag("gameArt");backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            backdrop=new ImageView(activity);backdrop.setTag("gameArt");
+            backdrop.setScaleType(GTA_VI.equals(activity.getIntent().getStringExtra(Game.EXTRA_APP_NAME))
+                ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
             layer.addView(backdrop,1,new FrameLayout.LayoutParams(-1,-1));backdrop.setAlpha(0f);
         }
         backdrop.setImageBitmap(image);backdrop.animate().alpha(.70f).setDuration(220);

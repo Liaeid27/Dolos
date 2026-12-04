@@ -15,6 +15,7 @@ ATTEMPTS=collections.deque(maxlen=24)
 PENDING_OFF=False
 DOWNLOAD_ACTION={}
 LAUNCH_TERMS={}
+WINDOW_CHOICES=collections.OrderedDict()
 CATALOG=[]
 REQUIRED={}
 SIZE_STAMP=None
@@ -481,6 +482,16 @@ def trophies(key):
     except (OSError,KeyError,ValueError):return {"notice":"Steam liefert für dieses Konto und Spiel derzeit keine Erfolge."}
 
 def digest(s):return hashlib.sha256(s.encode()).hexdigest()
+
+def window_scope(token,game,view):
+    import re
+    if not isinstance(view,str) or not re.fullmatch(r"[0-9a-f-]{36}",view):return None
+    return digest(token),game,view
+
+def window_choice(scope):
+    with LOCK:
+        return WINDOW_CHOICES.get(scope)
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*_):pass
     def reply(self,status,data):
@@ -519,7 +530,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if self.path in ("/status","/status/downloads") and not post:
                 if self.path=="/status/downloads":TRANSFER_VIEW_UNTIL=time.monotonic()+12
-                with LOCK:status=dict(LAST,hostBuild=341,downloadAction=DOWNLOAD_ACTION,mediaCount=len(MEDIA),coverAtlas=ATLAS,pcArtwork=ART_REVISIONS,directProfiles=sorted(BUILTIN_PROFILES|set(folders())),profileLaunch=sorted(BUILTIN_PROFILES|set(folders())) if profile_helper_ready() else [],profileNames=read("profiles.json",{}),catalog=CATALOG,saveTimes=SAVE_TIMES,covers=COVERS,storeLinks=STORE_LINKS,disks=DISKS,queue=list(QUEUE),paused=PAUSED)
+                with LOCK:status=dict(LAST,hostBuild=344,downloadAction=DOWNLOAD_ACTION,mediaCount=len(MEDIA),coverAtlas=ATLAS,pcArtwork=ART_REVISIONS,directProfiles=sorted(BUILTIN_PROFILES|set(folders())),profileLaunch=sorted(BUILTIN_PROFILES|set(folders())) if profile_helper_ready() else [],profileNames=read("profiles.json",{}),catalog=CATALOG,saveTimes=SAVE_TIMES,covers=COVERS,storeLinks=STORE_LINKS,disks=DISKS,queue=list(QUEUE),paused=PAUSED)
+                status["linkedMedia"]={sid:MEDIA[sid] for sid in list(status["storeLinks"].values())[:32] if isinstance(sid,str) and sid in MEDIA}
                 last=read("last-launch.json",{})
                 if last.get("id") and not last.get("closed") and (running(last["id"]) or launch_pending(last) and not last.get("ending")):
                     status["activeGame"]={"id":last["id"],"request":last.get("request"),"profile":last.get("profile",0),"name":status.get("apps",{}).get(last["id"],{}).get("name","Spiel")}
@@ -541,7 +553,7 @@ class Handler(BaseHTTPRequestHandler):
                     except (ConnectionError,ssl.SSLError):pass
                 return
             if self.path.startswith("/screen/") and post:
-                from spiel_fenster import screen,close_game
+                from spiel_fenster import screen,close_game,targets_now,visible_windows,selected_window
                 game=self.path.rsplit("/",1)[1]
                 with LOCK:
                     session=req.get("session")
@@ -559,10 +571,23 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(200,{"accepted":accepted})
                     if req.get("action")=="prepare":
                         if last.get("id")==game and last.get("ending") and session:return self.reply(200,{"visible":False})
-                        visible=screen(game,True,req.get("virtual") is True)
+                        selection=window_choice(window_scope(token,game,req.get("view")))
+                        visible=screen(game,True,req.get("virtual") is True,selection)
                         if visible and last.get("id")==game and not last.get("observed"):
                             last["observed"]=True;write("last-launch.json",last)
                         return self.reply(200,{"visible":visible})
+                    if req.get("action") in ("windows","choose-window"):
+                        scope=window_scope(token,game,req.get("view"))
+                        if scope is None or game not in targets_now():return self.reply(400,{"error":"Spielsitzung fehlt."})
+                        if req["action"]=="windows":return self.reply(200,{"windows":visible_windows()})
+                        selection=req.get("window")
+                        if not isinstance(selection,str) or not selected_window(selection):
+                            return self.reply(409,{"error":"Das Fenster ist nicht mehr verfügbar."})
+                        WINDOW_CHOICES[scope]=selection
+                        WINDOW_CHOICES.move_to_end(scope)
+                        if len(WINDOW_CHOICES)>128:WINDOW_CHOICES.popitem(last=False)
+                        visible=screen(game,True,req.get("virtual") is True,selection)
+                        return self.reply(200,{"accepted":True,"visible":visible})
                     return self.reply(400,{})
             if self.path=="/launch-terms" and post:
                 last=read("last-launch.json",{})
@@ -612,7 +637,8 @@ class Handler(BaseHTTPRequestHandler):
                 from urllib.parse import parse_qs
                 options=parse_qs(query)
                 session=options.get("session",[None])[0]
-                visible=screen(key,require_virtual=options.get("virtual")==["1"])
+                selection=window_choice(window_scope(token,key,options.get("view",[None])[0]))
+                visible=screen(key,require_virtual=options.get("virtual")==["1"],selection=selection)
                 steam_running=running(key) if key.isdecimal() and len(key)<=10 else None
                 with LOCK:
                     last=read("last-launch.json",{})
