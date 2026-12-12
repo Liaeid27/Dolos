@@ -139,7 +139,8 @@ final class ConsoleBoot {
         ImageView plate=new ImageView(a);
         plate.setBackgroundColor(android.graphics.Color.BLACK);
         plate.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        if(!off){plate.setImageResource(R.drawable.dolos_transition);plate.setAlpha(0f);layer.addView(plate,new FrameLayout.LayoutParams(-1,-1));}
+        boolean custom=PrivateBoot.KEY.equals(chosen)&&selected!=null;
+        if(!off){if(!custom)plate.setImageResource(R.drawable.dolos_transition);plate.setAlpha(0f);layer.addView(plate,new FrameLayout.LayoutParams(-1,-1));}
         boolean[] complete={false};
         Runnable finish=()->{
             if(complete[0])return;
@@ -159,6 +160,16 @@ final class ConsoleBoot {
             video.stopPlayback();remove(layer);
             if(!a.isFinishing()&&!a.isDestroyed())done.run();
         };
+        if(custom){
+            layer.setOnClickListener(v->finish.run());
+            layer.setFocusableInTouchMode(true);
+            layer.setOnKeyListener((v,key,event)->{
+                if(key!=KeyEvent.KEYCODE_DPAD_CENTER&&key!=KeyEvent.KEYCODE_BUTTON_A&&key!=KeyEvent.KEYCODE_ENTER)return false;
+                if(event.getAction()==KeyEvent.ACTION_UP)finish.run();
+                return true;
+            });
+            layer.requestFocus();
+        }
         video.setOnCompletionListener(mp->finish.run());
         int fallback=off?R.raw.dolos_off_compat:R.raw.dolos_on_compat;
         boolean[] useMain={selected!=null||(!ConsoleDock.isTV(a)&&supportsFilmRate())};

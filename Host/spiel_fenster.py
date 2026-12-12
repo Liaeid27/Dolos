@@ -27,30 +27,40 @@ def foreground_path(hwnd=None):
         return Path(buf.value).resolve() if kernel.QueryFullProcessImageNameW(process,0,buf,ctypes.byref(size)) else None
     finally:
         kernel.CloseHandle.argtypes=[wt.HANDLE];kernel.CloseHandle(process)
-def targets_now():
-    global targets,window_targets,last
-    if time.monotonic()-last<12 and targets:return targets
-    steam=steam_path();result={}
+def _steam_targets(result):
+    steam=steam_path()
     for lib in read_vdf(steam/"steamapps/libraryfolders.vdf")["libraryfolders"].values():
         folder=Path(lib["path"])/"steamapps"
         for p in folder.glob("appmanifest_*.acf"):
             try:
                 g=read_vdf(p)["AppState"];result[g["appid"]]=((folder/"common"/g["installdir"]).resolve(),True)
-            except (KeyError,ValueError,OSError):continue
+            except (KeyError,ValueError,OSError,SyntaxError,TypeError):continue
     for f in steam.glob("userdata/*/config/shortcuts.vdf"):
-        with f.open("rb") as stream:shortcuts=vdf.binary_load(stream)["shortcuts"]
-        for item in shortcuts.values():
-            g={k.lower():v for k,v in item.items()};exe=Path(g.get("exe","").strip('"'))
-            if exe.is_file():result[str(((g["appid"]&0xffffffff)<<32)|0x02000000)]=(exe.resolve(),False)
+        try:
+            with f.open("rb") as stream:shortcuts=vdf.binary_load(stream)["shortcuts"]
+            for item in shortcuts.values():
+                g={k.lower():v for k,v in item.items()};exe=Path(g.get("exe","").strip('"'))
+                if exe.is_file():result[str(((g["appid"]&0xffffffff)<<32)|0x02000000)]=(exe.resolve(),False)
+        except (KeyError,ValueError,OSError,SyntaxError,TypeError,AttributeError):continue
+
+def targets_now():
+    global targets,window_targets,last
+    if time.monotonic()-last<12 and targets:return targets
+    result={}
+    # A missing Steam registry key or a library being rewritten must not hide an Apollo tile.
+    import struct
+    try:_steam_targets(result)
+    except (OSError,SyntaxError,KeyError,TypeError,ValueError,AttributeError,struct.error):pass
     windows={}
     if CUSTOM.is_file():
-        for game in json.loads(CUSTOM.read_text(encoding="utf-8")):
+        for game in json.loads(CUSTOM.read_text(encoding="utf-8-sig")):
             key=hashlib.sha256(game["name"].strip().encode()).hexdigest()[:24]
             result[key]=(Path(game["exe"]).resolve(),False)
             if game.get("window_exe"):
                 windows[key]=Path(game["window_exe"]).resolve()
     window_targets=windows
     targets=result;last=time.monotonic();return result
+
 class MonitorInfo(ctypes.Structure):
     _fields_=[("size",wt.DWORD),("monitor",wt.RECT),("work",wt.RECT),("flags",wt.DWORD)]
 

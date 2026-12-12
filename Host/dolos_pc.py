@@ -328,7 +328,9 @@ def gui():
     status_events=queue.Queue()
     def read_status():
         def job():
-            try:status_events.put(statuses(ROOT))
+            try:
+                from dolos_control import ensure_running
+                status_events.put(statuses(ROOT,ensure_running()))
             except Exception:status_events.put([])
         threading.Thread(target=job,daemon=True).start()
         def collect():

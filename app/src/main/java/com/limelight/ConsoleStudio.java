@@ -41,6 +41,7 @@ public class ConsoleStudio extends Activity {
     }
     static Uri film(Context c,String key,String mode){
         if(!("on".equals(mode)||"off".equals(mode)))return null;
+        if(PrivateBoot.KEY.equals(key))return PrivateBoot.film(c,mode);
         if(Arrays.asList(BUILTINS).contains(key)){
             int id=c.getResources().getIdentifier(key+"_"+mode,"raw",c.getPackageName());
             return id==0?null:Uri.parse("android.resource://"+c.getPackageName()+"/"+id);
@@ -116,7 +117,7 @@ public class ConsoleStudio extends Activity {
         try{
             JSONObject d=new JSONObject().put("menuBinding",ConsoleHome.appearance(this).getInt("menuBinding",0)).put("faceLayout",ConsoleHome.appearance(this).getInt("faceLayout",0)).put("padPrompt",ConsoleHome.appearance(this).getBoolean("padPrompt",true)).put("tvEdition",!BuildConfig.REMOTE_BUILD).put("trailerAudio",ConsoleHome.appearance(this).getBoolean("trailerAudio",true)).put("on",ConsoleHome.appearance(this).getString("on","dolos")).put("off",ConsoleHome.appearance(this).getString("off","dolos")).put("theme",ConsoleHome.appearance(this).getString("theme","normal")).put("route",prefs.getString("route","")).put("time",ConsoleHome.appearance(this).getBoolean("time",false)).put("status",ConsoleHome.appearance(this).getBoolean("status",false)).put("recent",ConsoleHome.appearance(this).getBoolean("recent",false)).put("build",BuildConfig.VERSION_CODE).put("section",getIntent().getStringExtra("section")).put("connectedMenu",getIntent().getBooleanExtra("libraryHost",false));
             JSONArray files=new JSONArray();for(String k:prefs.getAll().keySet())if(k.startsWith("file.")&&film(this,k.substring(5),"on")!=null)files.put(new JSONObject(prefs.getString(k,"{}")));
-            js("studioState("+d.put("files",files)+")");
+            js("studioState("+d.put("files",files).put("pcFilm",PrivateBoot.film(this,"on")!=null)+")");
         }catch(Exception e){note(message(e));}
     }
     static String source(JSONObject row)throws Exception{
@@ -130,6 +131,7 @@ public class ConsoleStudio extends Activity {
         Uri local=film(this,key,mode);
         switch(action){
             case "close":finish();break;
+            case "pcfilm":importPcFilm();break;
             case "bluetooth":ControllerPairing.show(this);break;
             case "menuBinding":case "faceLayout":
                 ConsoleHome.appearance(this).edit().putInt(action,(ConsoleHome.appearance(this).getInt(action,0)+1)%4).apply();sync();break;
@@ -148,6 +150,19 @@ public class ConsoleStudio extends Activity {
                 if(local==null&&!("aster".equals(key)&&"on".equals(mode)))throw new IOException("Bitte zuerst herunterladen.");
                 ConsoleHome.appearance(this).edit().putString(mode,key).apply();sync();note("Animation angewendet.");break;
             case "delete":{
+                if(PrivateBoot.KEY.equals(key)){
+                    if(working){note("Ein Vorgang l\u00e4uft bereits.");break;}
+                    final File localFile=PrivateBoot.target(this);
+                    final SharedPreferences owner=ConsoleHome.appearance(this);
+                    new AlertDialog.Builder(this).setTitle("Lokalen Startfilm entfernen?")
+                        .setMessage("Die Datei auf dem PC bleibt erhalten.")
+                        .setNegativeButton("Behalten",null).setPositiveButton("Entfernen",(dialog,which)->{
+                            if(localFile.exists()&&!localFile.delete()){note("Entfernen fehlgeschlagen.");return;}
+                            if(PrivateBoot.KEY.equals(owner.getString("on","")))owner.edit().remove("on").apply();
+                            js("showLocalFilms()");sync();note("Startfilm entfernt.");
+                        }).show();
+                    break;
+                }
                 if(!key.matches("(deck|swap)_[A-Za-z0-9_-]{1,100}"))return;
                 new AlertDialog.Builder(this).setTitle("Download entfernen?").setMessage(row.optString("title")).setNegativeButton("Behalten",null).setPositiveButton("Entfernen",(dialog,which)->{
                     File f=new File(getFilesDir(),key+".webm");if(f.exists()&&!f.delete()){note("Datei konnte nicht entfernt werden.");return;}
@@ -177,6 +192,22 @@ public class ConsoleStudio extends Activity {
             case "check":case "install":update("install".equals(action));break;
         }
     }
+    void importPcFilm(){
+        final String host=prefs.getString("lastHost",""),uuid=prefs.getString("lastUuid","");
+        if(host.isEmpty()||uuid.isEmpty()){note("Zuerst die PC-Verwaltung koppeln.");return;}
+        SharedPreferences link=getSharedPreferences("dolos-control-"+uuid,0);
+        String pin=link.getString("cert",null),token=link.getString("token",null);
+        if(pin==null||pin.isEmpty()||token==null||token.isEmpty()){note("Zuerst die PC-Verwaltung koppeln.");return;}
+        final File target=PrivateBoot.target(this);
+        new AlertDialog.Builder(this).setTitle("Startfilm vom gekoppelten PC laden?")
+            .setMessage(target.isFile()?"Ersetzt den PC-Film in diesem Profil, auch wenn er aktiv ist.":
+                    "Wird nur in diesem Profil gespeichert. Du kannst ihn danach ansehen und anwenden.")
+            .setNegativeButton("Abbrechen",null).setPositiveButton("Laden",(dialog,which)->task(()->{
+                PrivateBoot.fetch(host,pin,token,target);
+                runOnUiThread(()->js("showLocalFilms()"));
+                return "PC-Startfilm gespeichert.";
+            },"Startfilm wird vom PC geladen ...")).show();
+    }
     interface Job{String run()throws Exception;}
     void task(Job job,String status){
         if(working){note("Ein Vorgang läuft bereits.");return;}working=true;note(status);
@@ -188,12 +219,13 @@ public class ConsoleStudio extends Activity {
         SharedPreferences link=getSharedPreferences("dolos-control-"+uuid,0);
         String pin=link.getString("cert",null),token=link.getString("token",null);
         task(()->{
-            JSONObject latest;
-            try{latest=GithubUpdates.latest(BuildConfig.REMOTE_BUILD);}
-            catch(IOException e){
-                if(host.isEmpty()||pin==null||token==null)throw new IOException("GitHub nicht erreichbar. Verbindung prüfen.");
-                latest=ControlLink.request(host,(BuildConfig.REMOTE_BUILD?"/remote-updates/":"/updates/")+"latest",null,pin,token);
+            JSONObject github=null,lan=null;
+            try{github=GithubUpdates.latest(BuildConfig.REMOTE_BUILD);}catch(IOException unavailable){}
+            if(!host.isEmpty()&&!uuid.isEmpty()&&pin!=null&&!pin.isEmpty()&&token!=null&&!token.isEmpty()){
+                try{lan=ControlLink.request(host,(BuildConfig.REMOTE_BUILD?"/remote-updates/":"/updates/")+"latest",null,pin,token);}
+                catch(Exception unavailable){ /* A sleeping PC must not block a verified GitHub release. */ }
             }
+            JSONObject latest=UpdateSources.choose(github,lan);
             int version=latest.getInt("version");
             if(version<=BuildConfig.VERSION_CODE){runOnUiThread(()->js("available(0)"));return version==0?"Am PC wurde noch keine APK bereitgestellt.":"Dolos ist aktuell.";}
             if(!install){runOnUiThread(()->js("available("+version+")"));return "Build "+version+" ist verfügbar.";}
@@ -225,7 +257,7 @@ public class ConsoleStudio extends Activity {
                     startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
                 }catch(ActivityNotFoundException e){note("Android bietet auf diesem Gerät keinen Paketinstaller an.");}
             });return "Android-Installation bestätigen. Nach einer Freigabe erneut auf Installieren drücken.";
-        },install?"Update wird geprüft und heruntergeladen …":"GitHub-Releases werden geprüft …");
+        },install?"Update wird geprüft und heruntergeladen …":"GitHub und gekoppelter PC werden geprüft …");
     }
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){
         int shoulder=e.getKeyCode();

@@ -8,6 +8,8 @@ from importieren import steam_path,read_vdf
 PORT=48291
 DATA=Path(os.environ["LOCALAPPDATA"])/"Dolos"/"Control"
 LOCK=threading.RLock()
+PAIR_LOCK=threading.Lock()
+VIEW_LOCK=threading.Lock()
 LAST={}
 QUEUE=[]
 PAUSED=False
@@ -145,6 +147,8 @@ def certificate():
     DATA.mkdir(parents=True,exist_ok=True)
     cert,key=DATA/"host.pem",DATA/"key.pem"
     if not (cert.exists() and key.exists()):
+        if cert.exists() or key.exists() or read("clients.json",[]):
+            raise RuntimeError("Das Zertifikat der gekoppelten PC-Verwaltung ist unvollständig. Sicherung prüfen.")
         openssl=shutil.which("openssl") or str(Path(os.environ["ProgramFiles"])/"Git/usr/bin/openssl.exe")
         subprocess.run([openssl,"req","-x509","-newkey","rsa:2048","-nodes","-keyout",str(key),"-out",str(cert),"-days","3650","-subj","/CN=Dolos LAN"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True)
     return cert,key
@@ -489,22 +493,132 @@ def window_scope(token,game,view):
     return digest(token),game,view
 
 def window_choice(scope):
-    with LOCK:
+    with VIEW_LOCK:
         return WINDOW_CHOICES.get(scope)
+
+def remember_window(scope,selection):
+    with VIEW_LOCK:
+        WINDOW_CHOICES[scope]=selection
+        WINDOW_CHOICES.move_to_end(scope)
+        if len(WINDOW_CHOICES)>128:WINDOW_CHOICES.popitem(last=False)
+
+def private_lan_interfaces():
+    """Only active, physical adapters with a Private profile and a default gateway."""
+    script=r"""$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+$private=@(Get-NetConnectionProfile | Where-Object NetworkCategory -EQ Private | ForEach-Object InterfaceIndex)
+$physical=@(Get-NetAdapter -Physical | Where-Object Status -EQ Up | ForEach-Object InterfaceIndex)
+$routes=@(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0')
+foreach ($addr in Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred) {
+    $id=$addr.InterfaceIndex
+    if (($physical -contains $id) -and ($private -contains $id)) {
+        $gateways=@($routes | Where-Object InterfaceIndex -EQ $id | ForEach-Object NextHop)
+        if ($gateways.Count -gt 0) { "$($addr.IPAddress)/$($addr.PrefixLength) $($gateways -join ' ')" }
+    }
+}"""
+    shell=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
+    return subprocess.check_output([str(shell),"-NoLogo","-NoProfile","-NonInteractive","-Command",script],
+                                   stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=6,
+                                   creationflags=subprocess.CREATE_NO_WINDOW,encoding="ascii").splitlines()
+
+def boot_on_lan(local,peer,listener):
+    """The ordinary management endpoint may also be exposed over a VPN. Media is not."""
+    import ipaddress
+    try:
+        here,remote=map(ipaddress.IPv4Address,(local,peer))
+        # Loopback tests use a dedicated listener. No reverse proxy on the shared listener.
+        if listener=="127.0.0.1":return here.is_loopback and remote.is_loopback
+        if here==remote:return False
+        for cidr in ("192.168.0.0/16","10.0.0.0/8","172.16.0.0/12"):
+            private=ipaddress.IPv4Network(cidr)
+            if here in private and remote in private:break
+        else:return False
+        for row in private_lan_interfaces():
+            address,*gateways=row.split()
+            interface=ipaddress.IPv4Interface(address)
+            subnet=interface.network
+            if interface.ip!=here or not subnet.subnet_of(private) or remote not in subnet:continue
+            if remote in (subnet.network_address,subnet.broadcast_address):return False
+            hops=list(map(ipaddress.IPv4Address,gateways))
+            return bool(hops) and remote not in hops and any(hop in subnet for hop in hops)
+    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
+        return False
+    return False
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*_):pass
     def reply(self,status,data):
+        # A slow client must never hold the shared state lock during a network write.
+        return status,data
+    def paired_boot(self):
+        """One optional local MP4, never a path supplied by a client."""
+        import re,stat
+        if not re.fullmatch(r"/boot/(?:latest|[0-9a-f]{64})",self.path):
+            return self.reply(404,{})
+        if not boot_on_lan(self.connection.getsockname()[0],self.client_address[0],self.server.server_address[0]):
+            return self.reply(404,{})
+        path=DATA/"boot"/"intro.mp4"
+        limit=128*1024*1024
+        try:
+            for entry in (path.parent,path):
+                info=entry.lstat()
+                if stat.S_ISLNK(info.st_mode) or getattr(info,"st_file_attributes",0)&stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                    return self.reply(404,{})
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or not 0<info.st_size<=limit:
+                return self.reply(404,{})
+            stream=path.open("rb")
+        except OSError:
+            return self.reply(404,{})
+        with stream:
+            meta=os.fstat(stream.fileno())
+            if not os.path.samestat(info,meta) or meta.st_size!=info.st_size or meta.st_nlink!=1:
+                return self.reply(404,{})
+            if stream.read(12)[4:8]!=b"ftyp":
+                return self.reply(404,{})
+            stream.seek(0)
+            sha=hashlib.sha256()
+            remaining=meta.st_size
+            while remaining:
+                chunk=stream.read(min(remaining,256*1024))
+                if not chunk:return self.reply(404,{})
+                sha.update(chunk)
+                remaining-=len(chunk)
+            if stream.read(1) or meta.st_mtime_ns!=os.fstat(stream.fileno()).st_mtime_ns:
+                return self.reply(404,{})
+            digest=sha.hexdigest()
+            if self.path=="/boot/latest":
+                return self.reply(200,{"size":meta.st_size,"sha256":digest})
+            if self.path!="/boot/"+digest:return self.reply(404,{})
+            stream.seek(0)
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type","video/mp4")
+                self.send_header("Content-Length",str(meta.st_size))
+                self.send_header("Cache-Control","private, no-store")
+                self.end_headers()
+                remaining=meta.st_size
+                while remaining:
+                    chunk=stream.read(min(remaining,256*1024))
+                    if not chunk:break
+                    self.wfile.write(chunk)
+                    remaining-=len(chunk)
+            except OSError:
+                self.close_connection=True
+    def dispatch(self,post):
+        response=self.handle_api(post)
+        if response is None:return # streamed file
+        status,data=response
         body=json.dumps(data).encode();self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
-    def do_GET(self):self.handle_api(False)
-    def do_POST(self):self.handle_api(True)
+    def do_GET(self):self.dispatch(False)
+    def do_POST(self):self.dispatch(True)
     def handle_api(self,post):
         global PAUSED,PENDING_OFF,TRANSFER_VIEW_UNTIL
         try:
             length=int(self.headers.get("Content-Length",0))
             if length>1024 or length<0:return self.reply(413,{})
             req=json.loads(self.rfile.read(length)) if length else {}
-            with LOCK:
+            if not isinstance(req,dict):return self.reply(400,{})
+            with PAIR_LOCK:
                 if self.path=="/pair" and post:
                     state=read("pair.json",{});now=time.time()
                     if len([t for t in ATTEMPTS if now-t<180])>=6:return self.reply(429,{"error":"Kurz warten und neu koppeln."})
@@ -514,6 +628,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200,{"token":token})
                 token=self.headers.get("Authorization","").removeprefix("Bearer ")
                 if not token or not any(hmac.compare_digest(digest(token),x) for x in read("clients.json",[])):return self.reply(401,{"error":"PC-Verwaltung koppeln."})
+            if self.path=="/ping" and not post:return self.reply(200,{"ok":True})
+            if self.path.startswith("/boot/"):
+                return self.reply(404,{}) if post else self.paired_boot()
             prefix="/remote-updates/" if self.path.startswith("/remote-updates/") else "/updates/"
             if not post and self.path.startswith(prefix):
                 folder=DATA/prefix.strip("/")
@@ -530,7 +647,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if self.path in ("/status","/status/downloads") and not post:
                 if self.path=="/status/downloads":TRANSFER_VIEW_UNTIL=time.monotonic()+12
-                with LOCK:status=dict(LAST,hostBuild=345,downloadAction=DOWNLOAD_ACTION,mediaCount=len(MEDIA),coverAtlas=ATLAS,pcArtwork=ART_REVISIONS,directProfiles=sorted(BUILTIN_PROFILES|set(folders())),profileLaunch=sorted(BUILTIN_PROFILES|set(folders())) if profile_helper_ready() else [],profileNames=read("profiles.json",{}),catalog=CATALOG,saveTimes=SAVE_TIMES,covers=COVERS,storeLinks=STORE_LINKS,disks=DISKS,queue=list(QUEUE),paused=PAUSED)
+                # The worker publishes complete snapshots. Do not wait on a Steam dialog here.
+                status=dict(LAST,hostBuild=346,downloadAction=DOWNLOAD_ACTION,mediaCount=len(MEDIA),coverAtlas=ATLAS,pcArtwork=ART_REVISIONS,directProfiles=sorted(BUILTIN_PROFILES|set(folders())),profileLaunch=sorted(BUILTIN_PROFILES|set(folders())) if profile_helper_ready() else [],profileNames=read("profiles.json",{}),catalog=CATALOG,saveTimes=SAVE_TIMES,covers=COVERS,storeLinks=STORE_LINKS,disks=DISKS,queue=[q.copy() for q in QUEUE],paused=PAUSED)
                 status["linkedMedia"]={sid:MEDIA[sid] for sid in list(status["storeLinks"].values())[:32] if isinstance(sid,str) and sid in MEDIA}
                 last=read("last-launch.json",{})
                 if last.get("id") and not last.get("closed") and (running(last["id"]) or launch_pending(last) and not last.get("ending")):
@@ -583,9 +701,7 @@ class Handler(BaseHTTPRequestHandler):
                         selection=req.get("window")
                         if not isinstance(selection,str) or not selected_window(selection):
                             return self.reply(409,{"error":"Das Fenster ist nicht mehr verfügbar."})
-                        WINDOW_CHOICES[scope]=selection
-                        WINDOW_CHOICES.move_to_end(scope)
-                        if len(WINDOW_CHOICES)>128:WINDOW_CHOICES.popitem(last=False)
+                        remember_window(scope,selection)
                         visible=screen(game,True,req.get("virtual") is True,selection)
                         return self.reply(200,{"accepted":True,"visible":visible})
                     return self.reply(400,{})
@@ -602,7 +718,6 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(200,steam_dialog(title,"accept",expected=expected))
                 return self.reply(200,steam_dialog(title,"terms"))
             if self.path=="/end-active" and post:
-                from spiel_fenster import close_game
                 with LOCK:
                     last=read("last-launch.json",{})
                     if not last or last.get("id")!=req.get("id") or last.get("request")!=req.get("request"):
@@ -652,7 +767,6 @@ class Handler(BaseHTTPRequestHandler):
                 ok,error=download_command(str(req.get("id","")),req["action"])
                 return self.reply(200 if ok else 409,{"ok":True,"error":error})
             with LOCK:
-                if self.path=="/ping" and not post:return self.reply(200,{"ok":True})
                 if self.path=="/profiles" and post:
                     slot=req.get("slot");name=req.get("name")
                     if type(slot) is not int or not 0<=slot<4 or not isinstance(name,str) or not 0<len(name.strip())<=20:return self.reply(400,{})
@@ -747,27 +861,114 @@ class Handler(BaseHTTPRequestHandler):
                     if not any(q["id"]==key for q in QUEUE):QUEUE.append({"drive":drive,"id":key,"action":action,"sent":False,"name":str(req.get("name",key))[:120]})
                 else:return self.reply(400,{"error":"Unbekannter Spieleintrag."})
                 write("queue.json",QUEUE);return self.reply(200,{"ok":True})
-        except (ValueError,OSError,KeyError) as e:self.reply(400,{"error":"Anfrage fehlgeschlagen."})
+        except (ValueError,OSError,KeyError,TypeError):return self.reply(400,{"error":"Anfrage fehlgeschlagen."})
 
-def serve(host):
+class ControlServer(ThreadingHTTPServer):
+    """The accept loop must not wait for a single client to begin TLS."""
+    request_queue_size=32
+    allow_reuse_address=False
+    def server_bind(self):
+        if hasattr(socket,"SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+        super().server_bind()
+    def get_request(self):
+        raw,address=super().get_request()
+        try:
+            raw.settimeout(4)
+            tls=self.context.wrap_socket(raw,server_side=True,do_handshake_on_connect=False)
+            return tls,address
+        except Exception:
+            raw.close()
+            raise
+    def finish_request(self,request,address):
+        try:
+            request.do_handshake()
+            super().finish_request(request,address)
+        except OSError:
+            # Idle probes, cancelled downloads and clients leaving a stream are routine.
+            pass
+
+def serve(host,port=PORT):
     global QUEUE,PAUSED
-    cert,key=certificate();server=ThreadingHTTPServer((host,PORT),Handler)
+    cert,key=certificate()
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.minimum_version=ssl.TLSVersion.TLSv1_2;ctx.load_cert_chain(cert,key)
-    server.socket=ctx.wrap_socket(server.socket,server_side=True)
-    QUEUE=read("queue.json",[]);PAUSED=read("paused.json",False);threading.Thread(target=store_worker,daemon=True).start();threading.Thread(target=catalog_worker,daemon=True).start();threading.Thread(target=worker,daemon=True).start();server.serve_forever()
+    try:server=ControlServer((host,port),Handler)
+    except OSError as exc:
+        if getattr(exc,"winerror",None) in (10013,10048):return # another instance owns the port
+        raise
+    with server:
+        server.context=ctx
+        QUEUE=read("queue.json",[]);PAUSED=read("paused.json",False)
+        for task in (store_worker,catalog_worker,worker):
+            threading.Thread(target=task,daemon=True).start()
+        server.serve_forever()
+
+def control_ready(port=PORT):
+    """Check our existing pinned certificate and the authenticated HTTP endpoint, without a token."""
+    try:
+        pem=(DATA/"host.pem").read_text(encoding="ascii")
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname=False
+        ctx.load_verify_locations(cadata=pem)
+        with socket.create_connection(("127.0.0.1",port),.9) as raw:
+            with ctx.wrap_socket(raw) as connection:
+                if not hmac.compare_digest(connection.getpeercert(True),ssl.PEM_cert_to_DER_cert(pem)):return False
+                connection.sendall(b"GET /ping HTTP/1.0\r\nHost: localhost\r\n\r\n")
+                with connection.makefile("rb") as stream:
+                    return stream.readline(256).split()[1:2]==[b"401"]
+    except (OSError,ValueError):return False
+
+def control_command():
+    return [str(Path(sys.executable).with_name("pythonw.exe")),str(Path(__file__).resolve()),"--serve"]
+
+_restart_after=0
+def ensure_running(pairing=False):
+    """An already paired PC can recover from opening Dolos-PC without issuing new credentials."""
+    import ctypes
+    global _restart_after
+    if control_ready():return True
+    if ctypes.windll.shell32.IsUserAnAdmin() or time.monotonic()<_restart_after:return False
+    if not pairing and not read("clients.json",[]):return False
+    if not all((DATA/name).is_file() for name in ("host.pem","key.pem")):return False
+    _restart_after=time.monotonic()+30
+    with socket.socket() as probe:
+        probe.settimeout(.5)
+        if probe.connect_ex(("127.0.0.1",PORT))==0:return False
+    subprocess.Popen(control_command(),creationflags=subprocess.CREATE_NO_WINDOW)
+    return False
+
+def supervise():
+    """Use the existing per-user autostart entry. Limit retries after repeated early failures."""
+    failures=0
+    while failures<5:
+        started=time.monotonic()
+        try:
+            result=subprocess.run([sys.executable,"-B",str(Path(__file__).resolve()),"--serve","--worker"],
+                                  creationflags=subprocess.CREATE_NO_WINDOW)
+            if result.returncode==0:return
+        except OSError:pass
+        if time.monotonic()-started>120:failures=0
+        failures+=1
+        time.sleep(2**failures)
 
 def enable():
     import ctypes
     if ctypes.windll.shell32.IsUserAnAdmin():raise RuntimeError("Dolos-PC zum Koppeln als normaler Windows-Benutzer öffnen.")
     pin,mark=open_pairing()
-    pythonw=Path(sys.executable).with_name("pythonw.exe")
-    args=[str(pythonw),str(Path(__file__).resolve()),"--serve"]
+    args=control_command()
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
         winreg.SetValueEx(key,"Dolos LAN",0,winreg.REG_SZ,subprocess.list2cmdline(args))
-    with socket.socket() as probe:
-        probe.settimeout(.3);running=probe.connect_ex(("127.0.0.1",PORT))==0
-    if not running:subprocess.Popen(args,creationflags=subprocess.CREATE_NO_WINDOW)
+    ensure_running(pairing=True)
     return "Prüfzeichen: "+mark+"\nTV-Code: "+pin+" (3 Minuten gültig)"
 if __name__=="__main__":
-    parser=argparse.ArgumentParser();parser.add_argument("--serve",action="store_true");parser.add_argument("--loopback",action="store_true");args=parser.parse_args()
-    if args.serve:serve("127.0.0.1" if args.loopback else "0.0.0.0")
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--serve",action="store_true")
+    parser.add_argument("--loopback",action="store_true")
+    parser.add_argument("--port",type=int)
+    parser.add_argument("--worker",action="store_true",help=argparse.SUPPRESS)
+    args=parser.parse_args()
+    if args.port is not None and not args.loopback:parser.error("--port setzt --loopback voraus")
+    if args.serve:
+        if args.loopback:serve("127.0.0.1",args.port if args.port is not None else PORT)
+        elif args.worker:serve("0.0.0.0")
+        else:supervise()

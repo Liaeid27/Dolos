@@ -14,8 +14,9 @@ def apollo_port():
         return int(m[1]) if m else 47989
     except OSError:return 47989
 
-def statuses(root):
-    from dolos_control import DATA
+def statuses(root,ready=None):
+    from dolos_control import DATA,control_ready
+    if ready is None:ready=control_ready()
     def read(path,default):
         try:return json.loads(path.read_text(encoding="utf-8-sig"))
         except (ValueError,OSError):return default
@@ -26,4 +27,4 @@ def statuses(root):
     clients=read(DATA/"clients.json",[])
     build=read(DATA/"updates/release.json",{}).get("version")
     linked=bool(read(root/"Steam-Konto.json",{}).get("steamid"))
-    return [("Steam","Angemeldet" if steam else "Keine lokale Anmeldung"),("Kontoimport","Verknüpft" if linked else "Kein Konto verknüpft"),("Apollo","Erreichbar" if reachable(apollo_port()) else "Offline"),("Verwaltung",("Erreichbar · "+str(len(clients))+" gekoppelt") if reachable(48291) else "Offline"),("Update",("Build "+str(build)) if build else "Keine APK bereitgestellt")]
+    return [("Steam","Angemeldet" if steam else "Keine lokale Anmeldung"),("Kontoimport","Verknüpft" if linked else "Kein Konto verknüpft"),("Apollo","Erreichbar" if reachable(apollo_port()) else "Offline"),("Verwaltung",("Erreichbar · "+str(len(clients))+" gekoppelt") if ready else "Offline"),("Update",("Build "+str(build)) if build else "Keine APK bereitgestellt")]

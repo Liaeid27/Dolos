@@ -1,6 +1,6 @@
 "use strict";
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const sources=["Alle Quellen","Dolos","Steam Deck Repo","VidSwap"], types=["Alle Animationen","Start","Abschalten"];
+const sources=["Alle Quellen","Dolos","Steam Deck Repo","VidSwap","Eigener PC"], types=["Alle Animationen","Start","Abschalten"];
 const builtin=[["dolos","Original und Abguss"],["galerie","Skulpturengalerie"],["helm","Flügelhelm"],["portikus","Säulengang"],["signet","Siegel"],["stich","Kupferstich"],["maske","Astrolabium"],["orbit","Orbit"]].flatMap(([id,title])=>["on","off"].map(mode=>({id,title,mode,source:"Dolos",author:"Dolos",image:"still_"+id+"_"+mode+".jpg"})));
 builtin.push({id:"aster",title:"ASTER · Erster Auftakt",mode:"on",source:"Dolos",author:"Dolos",image:""});
 const streamPages=["video","audio","controller","advanced"];
@@ -42,11 +42,16 @@ function openPage(name){
  $$("nav [data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===(["library","themes","homeinfo"].includes(name)?"appearance":name)));
  $("#title").textContent=labels[name];if(name==="library")draw();
 }
-function saved(r){return r.source==="Dolos"||state.files.some(f=>f.id===r.id)}
+function showLocalFilms(){
+ tab="saved";from=src=kind=0;$("#search").value="";openPage("library");
+}
+$("#pcFilm").onclick=()=>link("pcfilm");
+function saved(r){return (r.id==="paired_pc_start"&&state.pcFilm)||r.source==="Dolos"||state.files.some(f=>f.id===r.id)}
 function kindName(r){return r.mode==="off"?"Abschalten":"Start"}
 function isActive(r){return state[r.mode]===r.id}
 function draw(){
  const pool=tab==="saved"?[...builtin,...state.files]:[...rows,...builtin];
+ if(tab==="saved"&&state.pcFilm)pool.unshift({id:"paired_pc_start",mode:"on",source:"Eigener PC",author:"Eigener PC",title:"Mein Startfilm"});
  const query=$("#search").value.trim().toLocaleLowerCase("de");
  const result=pool.filter(r=>(!src||sources[src]===r.source)&&(!kind||(kind===1?"on":"off")===r.mode)&&(!query||(r.title+" "+r.author).toLocaleLowerCase("de").includes(query)));
  if(from>=result.length)from=0;
@@ -55,7 +60,7 @@ function draw(){
  const list=$("#list");list.replaceChildren();
  for(const r of result.slice(from,from+12)){
   const b=document.createElement("button");b.className="card";b.dataset.key=r.id+r.mode;
-  const fallback=()=>{const t=document.createElement("span");t.className="thumb";t.textContent="▷";return t};
+  const fallback=()=>{const t=document.createElement("span");t.className="thumb";t.textContent=r.id==="paired_pc_start"?"PC":"▷";return t};
   if(r.image){const im=new Image();im.alt="";im.loading="lazy";im.src=r.image;im.onerror=()=>im.replaceWith(fallback());b.append(im)}else b.append(fallback());
   const title=document.createElement("strong"),sub=document.createElement("small");title.textContent=r.title;sub.textContent=[kindName(r),r.source,isActive(r)?"Aktiv":""].filter(Boolean).join(" · ");b.append(title,sub);b.onclick=()=>{lastKey=b.dataset.key;detail(r);$("#actions button").focus()};list.append(b)
  }
@@ -73,7 +78,7 @@ function detail(r){
  selected=r;$("#library").hidden=true;$("#details").hidden=false;$("#art").style.backgroundImage=r.image?'url("'+r.image+'")':"linear-gradient(125deg,#394966,#121a32)";
  $("#filmTitle").textContent=r.title;$("#credit").textContent=[r.source,r.author!==r.source?r.author:"",kindName(r)].filter(Boolean).join(" · ");const actions=$("#actions");actions.replaceChildren();
  function add(label,action){const b=document.createElement("button");b.textContent=label;b.onclick=()=>link(action,r);actions.append(b)}
- add("Vorschau","preview");if(!saved(r))add("Herunterladen","download");else{if(!isActive(r))add("Für "+kindName(r)+" anwenden","apply");else{const s=document.createElement("span");s.textContent="✓ Aktiv";actions.append(s)}if(r.source!=="Dolos")add("Download entfernen","delete")}
+ add("Vorschau","preview");if(!saved(r))add("Herunterladen","download");else{if(!isActive(r))add("Für "+kindName(r)+" anwenden","apply");else{const s=document.createElement("span");s.textContent="✓ Aktiv";actions.append(s)}if(r.source!=="Dolos")add(r.id==="paired_pc_start"?"Vom Ger\u00e4t entfernen":"Download entfernen","delete")}
 }
 function goBack(){if(window.closeTvKeyboard?.())return;if(indexView){link("close");return}if(!$("#filterChoices").hidden){$("#filterChoices").hidden=true;$("#source").focus();return}if(editing){editing=null;renderOptions();return}if(selected){openPage("library");const b=$$(".card").find(b=>b.dataset.key===lastKey);(b||$("#search")).focus()}else if(["library","themes","homeinfo"].includes(page)){openPage("appearance");$("[data-sub]").focus()}else if(compact.matches)mobileIndex();else link("close")}
 $("#back").onclick=goBack;$$("[data-page]").forEach(b=>b.onclick=()=>openPage(b.dataset.page));$$("[data-sub]").forEach(b=>b.onclick=()=>{openPage(b.dataset.sub);document.querySelector("main section:not([hidden]) button")?.focus()});

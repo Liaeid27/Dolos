@@ -8,6 +8,14 @@ Unter [Releases](https://github.com/Liaeid27/Dolos/releases/latest) die passende
 
 Ab Build 328 prüfen beide Apps unter **Einstellungen → Systemupdate** die neuesten öffentlichen GitHub-Releases. Vor der Installation werden Paketname, Buildnummer, SHA-256 und Android-Signatur geprüft. Android fordert die Bestätigung der Installation auf dem Gerät an.
 
+Ab Build 346 fragt **Einstellungen → Systemupdate** zusätzlich den gekoppelten PC ab. Die höhere gültige Buildnummer gewinnt, bei Gleichstand GitHub. Die APK-Prüfungen bleiben unverändert.
+
+### Eigener Startfilm (optional, ab Build 346)
+
+1. Auf dem PC eine eigene MP4 unter `%LOCALAPPDATA%\Dolos\Control\boot\intro.mp4` ablegen (maximal 128 MiB, 0,5 bis 120 Sekunden). Für breite TV-Kompatibilität empfehlen wir H.264/AAC mit 960 × 540 und 30 Bildern/s. Alle mit diesem PC gekoppelten Dolos-Clients können die Datei abrufen.
+2. Die PC-Verwaltung koppeln. Unter **Einstellungen → Darstellung → Start und Abschalten → Vom PC laden** den Abruf mit **Laden** bestätigen. Ein erneuter Import ersetzt nur den PC-Film des aktuellen Profils.
+3. Unter **Gespeichert → Mein Startfilm** erst die **Vorschau** ansehen, dann **Für Start anwenden** wählen. Die lokale Kopie bleibt bei regulären App-Updates erhalten. Mit **Vom Gerät entfernen** wird nur diese Kopie gelöscht. Bei einem Wiedergabefehler wechselt Dolos zum mitgelieferten Startfilm.
+
 ## Entwickeln
 
 Für Android werden JDK 17, Android SDK 34 und das im Gradle-Build angegebene NDK benötigt. Die nativen Quellen sind enthalten. Unter Windows aus dem Repository-Stamm:
