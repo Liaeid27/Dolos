@@ -115,10 +115,22 @@ final class ConsoleBoot {
         }),740);
     }
     static void sequence(Activity a,boolean off,Runnable done) {
-        String mode=off?"off":"on";
-        String chosen=ConsoleHome.appearance(a).getString(mode,"dolos");
-        if(!off&&"aster".equals(chosen)){classic(a,done);return;}
-        android.net.Uri selected="dolos".equals(chosen)?null:ConsoleStudio.film(a,chosen,mode);
+        if (a.isFinishing() || a.isDestroyed()) return;
+        Medley.Session session = off ? Medley.closing(a) : Medley.open(a);
+        if (session == null) return;
+        if (!off) {
+            if (session.started || session.closing) return;
+            session.started = true;
+        }
+        String mode = off ? "off" : "on";
+        String chosen = off ? session.shutdown() : session.startup;
+        if (!off && "aster".equals(chosen)) { classic(a,done); return; }
+        String resource = "android.resource://" + a.getPackageName() + "/";
+        int part = session.part(a, off ? "dolos_down" : Medley.KEY);
+        boolean packaged = Medley.KEY.equals(chosen) && part != 0;
+        android.net.Uri selected = packaged ? android.net.Uri.parse(resource + part)
+                : Medley.KEY.equals(chosen) || "dolos".equals(chosen) ? null : ConsoleStudio.film(a,chosen,mode);
+        boolean medley = !off && packaged;
         FrameLayout layer=new FrameLayout(a);
         layer.setBackgroundColor(android.graphics.Color.BLACK);
         layer.setClickable(true);
@@ -140,27 +152,56 @@ final class ConsoleBoot {
         plate.setBackgroundColor(android.graphics.Color.BLACK);
         plate.setScaleType(ImageView.ScaleType.FIT_CENTER);
         boolean custom=PrivateBoot.KEY.equals(chosen)&&selected!=null;
-        if(!off){if(!custom)plate.setImageResource(R.drawable.dolos_transition);plate.setAlpha(0f);layer.addView(plate,new FrameLayout.LayoutParams(-1,-1));}
+        if(!off){
+            if(!custom)plate.setImageResource(medley?Medley.current(a,"dolos_hold"):R.drawable.dolos_transition);
+            plate.setAlpha(0f);layer.addView(plate,new FrameLayout.LayoutParams(-1,-1));
+        }
+        boolean[] handoff={medley};
         boolean[] complete={false};
         Runnable finish=()->{
-            if(complete[0])return;
+            if(complete[0] || session != Medley.currentSession() || a.isDestroyed())return;
             complete[0]=true;
-            for(View child:obscured)child.setVisibility(View.VISIBLE);
             if(!off&&!a.isFinishing()&&!a.isDestroyed()){
                 plate.animate().cancel();plate.setAlpha(1f);
                 // Submit the opaque handoff frame before the video Surface is destroyed.
                 plate.postOnAnimation(()->plate.postOnAnimation(()->{
                     video.setVisibility(View.GONE);video.stopPlayback();
-                    boolean launching=a instanceof PcView&&((PcView)a).openingLibraryAfterBoot();
-                    if(launching){done.run();layer.postDelayed(()->remove(layer),1600);}
-                    else layer.animate().alpha(0f).setDuration(360).withEndAction(()->{remove(layer);if(!a.isFinishing()&&!a.isDestroyed())done.run();});
+                    PcView pc=a instanceof PcView?(PcView)a:null;
+                    // A very early skip can beat the saved-host callback. Hold the same
+                    // image briefly, but never block manual PC selection indefinitely.
+                    long until=android.os.SystemClock.uptimeMillis()+1600;
+                    new Runnable(){
+                        public void run(){
+                            if(session != Medley.currentSession() || a.isFinishing() || a.isDestroyed()){remove(layer);return;}
+                            boolean launching=pc!=null&&pc.openingLibraryAfterBoot();
+                            if(!launching&&handoff[0]&&pc!=null&&pc.waitingForSavedHost()
+                                    &&android.os.SystemClock.uptimeMillis()<until){
+                                layer.postDelayed(this,40);
+                                return;
+                            }
+                            for(View child:obscured)child.setVisibility(View.VISIBLE);
+                            if(launching){
+                                pc.medleyHandoff=handoff[0];
+                                if(handoff[0])pc.outgoingPlate=layer;
+                                else layer.postDelayed(()->remove(layer),1600);
+                                done.run();
+                            }else layer.animate().alpha(0f).setDuration(360).withEndAction(()->{
+                                if(session != Medley.currentSession() || a.isFinishing() || a.isDestroyed()){remove(layer);return;}
+                                // Also handle a host arriving during the 360 ms fade itself.
+                                if(handoff[0]&&pc!=null&&pc.openingLibraryAfterBoot())pc.medleyHandoff=true;
+                                remove(layer);done.run();
+                            });
+                        }
+                    }.run();
                 }));
                 return;
             }
+            for(View child:obscured)child.setVisibility(View.VISIBLE);
             video.stopPlayback();remove(layer);
+            if (off) Medley.end(session);
             if(!a.isFinishing()&&!a.isDestroyed())done.run();
         };
-        if(custom){
+        if(custom||medley){
             layer.setOnClickListener(v->finish.run());
             layer.setFocusableInTouchMode(true);
             layer.setOnKeyListener((v,key,event)->{
@@ -170,36 +211,61 @@ final class ConsoleBoot {
             });
             layer.requestFocus();
         }
-        video.setOnCompletionListener(mp->finish.run());
+        video.setOnCompletionListener(mp -> finish.run());
         int fallback=off?R.raw.dolos_off_compat:R.raw.dolos_on_compat;
         boolean[] useMain={selected!=null||(!ConsoleDock.isTV(a)&&supportsFilmRate())};
-        String resource="android.resource://"+a.getPackageName()+"/";
-        video.setOnErrorListener((mp,what,extra)->{
-            if(useMain[0]&&!complete[0]){
+
+        Runnable recover=()->{
+            if(complete[0] || session != Medley.currentSession() || a.isDestroyed())return;
+            if(useMain[0]){
+                handoff[0]=false;
+                if (packaged) Medley.reject(a, session);
+                if(medley){
+                    plate.animate().cancel();
+                    plate.setAlpha(0f);
+                    plate.setImageResource(R.drawable.dolos_transition);
+                }
                 useMain[0]=false;
                 layer.removeCallbacks(finish);
                 layer.postDelayed(finish,9000);
-                video.setVideoURI(android.net.Uri.parse(resource+fallback));
+                try { video.setVideoURI(android.net.Uri.parse(resource+fallback)); }
+                catch (RuntimeException unavailable) { layer.post(finish); }
             }else layer.post(finish);
+        };
+        video.setOnErrorListener((mp,what,extra)->{
+            layer.removeCallbacks(recover);
+            recover.run();
             return true;
         });
         video.setOnPreparedListener(mp->{
-            if(complete[0])return;layer.removeCallbacks(finish);layer.postDelayed(finish,Math.max(2000,mp.getDuration()+1600));
+            if(complete[0] || session != Medley.currentSession() || a.isDestroyed())return;
+            layer.removeCallbacks(recover);layer.removeCallbacks(finish);
+            layer.postDelayed(packaged&&useMain[0]?recover:finish,Math.min(off ? 15000L : 180000L, Math.max(2000L, mp.getDuration()+1600L)));
             boolean enabled=com.limelight.preferences.ProfileSettings.group(a,"console").getBoolean("sound",true);
-            mp.setVolume(enabled?1:0,enabled?1:0);video.start();
+            try {
+                mp.setVolume(enabled?1:0,enabled?1:0);
+                video.start();
+            } catch (RuntimeException decoderFailure) {
+                layer.removeCallbacks(recover);
+                recover.run();
+                return;
+            }
             if(!off)layer.post(new Runnable(){
                 public void run(){
-                    if(complete[0]||!layer.isAttachedToWindow())return;
-                    int left=video.getDuration()-video.getCurrentPosition();
-                    int blend=selected==null?1400:480;
+                    if(complete[0] || session != Medley.currentSession() || !layer.isAttachedToWindow())return;
+                    int left;
+                    try { left = video.getDuration() - video.getCurrentPosition(); }
+                    catch (RuntimeException unavailable) { return; }
+                    int blend=handoff[0]?120:selected==null?1400:480;
                     if(left>0 && left<=blend){plate.animate().alpha(1f).setDuration(Math.min(680,left));return;}
-                    layer.postDelayed(this,100);
+                    layer.postDelayed(this,handoff[0]&&left<600?16:100);
                 }
             });
         });
         int id=useMain[0]?(off?R.raw.dolos_off:R.raw.dolos_on):fallback;
-        video.setVideoURI(selected!=null?selected:android.net.Uri.parse(resource+id));
-        layer.postDelayed(finish,9000);
+        layer.postDelayed(packaged?recover:finish,9000);
+        try { video.setVideoURI(selected!=null?selected:android.net.Uri.parse(resource+id)); }
+        catch (RuntimeException unavailable) { recover.run(); }
     }
     static void show(Activity a,Runnable complete) {
         sequence(a,false,()->{

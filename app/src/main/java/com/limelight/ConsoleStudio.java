@@ -41,6 +41,7 @@ public class ConsoleStudio extends Activity {
     }
     static Uri film(Context c,String key,String mode){
         if(!("on".equals(mode)||"off".equals(mode)))return null;
+        if(Medley.KEY.equals(key))return Medley.film(c,mode);
         if(PrivateBoot.KEY.equals(key))return PrivateBoot.film(c,mode);
         if(Arrays.asList(BUILTINS).contains(key)){
             int id=c.getResources().getIdentifier(key+"_"+mode,"raw",c.getPackageName());
@@ -82,6 +83,8 @@ public class ConsoleStudio extends Activity {
                         }finally{con.disconnect();}
                         return new WebResourceResponse("application/json","UTF-8",200,"OK",Collections.singletonMap("Access-Control-Allow-Origin","*"),new ByteArrayInputStream(data));
                     }
+                    if("/medley.png".equals(route)&&Medley.available(ConsoleStudio.this,"on"))
+                        return new WebResourceResponse("image/png",null,getResources().openRawResource(Medley.thumbnail(ConsoleStudio.this)));
                     if(route.matches("/still_[a-z]+_(on|off)\\.jpg"))return new WebResourceResponse("image/jpeg",null,getAssets().open("catalog"+route));
                     if(Arrays.asList("/tv-keyboard.js","/studio.html","/studio.css","/studio.js","/atelier.png","/enhanced.jpg").contains(route))
                         return new WebResourceResponse(route.endsWith(".js")?"application/javascript":route.endsWith(".css")?"text/css":route.endsWith(".html")?"text/html":route.endsWith(".jpg")?"image/jpeg":"image/png",null,getAssets().open("catalog"+route));
@@ -115,7 +118,9 @@ public class ConsoleStudio extends Activity {
     static String message(Exception e){return e.getMessage()==null?"Vorgang fehlgeschlagen.":e.getMessage();}
     void sync(){
         try{
-            JSONObject d=new JSONObject().put("menuBinding",ConsoleHome.appearance(this).getInt("menuBinding",0)).put("faceLayout",ConsoleHome.appearance(this).getInt("faceLayout",0)).put("padPrompt",ConsoleHome.appearance(this).getBoolean("padPrompt",true)).put("tvEdition",!BuildConfig.REMOTE_BUILD).put("trailerAudio",ConsoleHome.appearance(this).getBoolean("trailerAudio",true)).put("on",ConsoleHome.appearance(this).getString("on","dolos")).put("off",ConsoleHome.appearance(this).getString("off","dolos")).put("theme",ConsoleHome.appearance(this).getString("theme","normal")).put("route",prefs.getString("route","")).put("time",ConsoleHome.appearance(this).getBoolean("time",false)).put("status",ConsoleHome.appearance(this).getBoolean("status",false)).put("recent",ConsoleHome.appearance(this).getBoolean("recent",false)).put("build",BuildConfig.VERSION_CODE).put("section",getIntent().getStringExtra("section")).put("connectedMenu",getIntent().getBooleanExtra("libraryHost",false));
+            JSONObject d=new JSONObject().put("menuBinding",ConsoleHome.appearance(this).getInt("menuBinding",0)).put("faceLayout",ConsoleHome.appearance(this).getInt("faceLayout",0)).put("padPrompt",ConsoleHome.appearance(this).getBoolean("padPrompt",true)).put("tvEdition",!BuildConfig.REMOTE_BUILD).put("trailerAudio",ConsoleHome.appearance(this).getBoolean("trailerAudio",true)).put("theme",ConsoleHome.appearance(this).getString("theme","normal")).put("route",prefs.getString("route","")).put("time",ConsoleHome.appearance(this).getBoolean("time",false)).put("status",ConsoleHome.appearance(this).getBoolean("status",false)).put("recent",ConsoleHome.appearance(this).getBoolean("recent",false)).put("build",BuildConfig.VERSION_CODE).put("section",getIntent().getStringExtra("section")).put("connectedMenu",getIntent().getBooleanExtra("libraryHost",false));
+            d.put("on",Medley.choice(this,"on")).put("off",Medley.choice(this,"off"))
+                .put("medleyOn",Medley.available(this,"on")).put("medleyOff",Medley.available(this,"off"));
             JSONArray files=new JSONArray();for(String k:prefs.getAll().keySet())if(k.startsWith("file.")&&film(this,k.substring(5),"on")!=null)files.put(new JSONObject(prefs.getString(k,"{}")));
             js("studioState("+d.put("files",files).put("pcFilm",PrivateBoot.film(this,"on")!=null)+")");
         }catch(Exception e){note(message(e));}

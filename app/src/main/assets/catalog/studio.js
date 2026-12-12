@@ -51,6 +51,9 @@ function kindName(r){return r.mode==="off"?"Abschalten":"Start"}
 function isActive(r){return state[r.mode]===r.id}
 function draw(){
  const pool=tab==="saved"?[...builtin,...state.files]:[...rows,...builtin];
+ for(const mode of ["off","on"])if(mode==="on"?state.medleyOn:state.medleyOff){
+   pool.unshift({id:"dolos_medley",mode,source:"Dolos",author:"Dolos",title:mode==="on"?"Zufälliges Medley":"Passend zum Startfilm",image:"medley.png"});
+ }
  if(tab==="saved"&&state.pcFilm)pool.unshift({id:"paired_pc_start",mode:"on",source:"Eigener PC",author:"Eigener PC",title:"Mein Startfilm"});
  const query=$("#search").value.trim().toLocaleLowerCase("de");
  const result=pool.filter(r=>(!src||sources[src]===r.source)&&(!kind||(kind===1?"on":"off")===r.mode)&&(!query||(r.title+" "+r.author).toLocaleLowerCase("de").includes(query)));

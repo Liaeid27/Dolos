@@ -1,5 +1,35 @@
 apply plugin: 'com.android.application'
 
+// Only an explicit, external, integrity-checked overlay can add console films.
+def packDir = providers.gradleProperty("dolosPacks").orNull
+def packRevision = "public"
+if (packDir != null) {
+    def bundle = file(packDir).canonicalFile
+    if (bundle.toPath().startsWith(rootDir.canonicalFile.toPath())) {
+        throw new GradleException("Keep boot media outside the checkout")
+    }
+    def index = new File(bundle, "hashes.json")
+    def manifest = new groovy.json.JsonSlurper().parse(index)
+    def res = new File(bundle, "res")
+    def hashes = java.security.MessageDigest.getInstance("SHA-256")
+    def paths = [] as Set
+    res.eachFileRecurse(groovy.io.FileType.FILES) { source ->
+        def relative = res.toPath().relativize(source.toPath()).toString().replace(File.separator, "/")
+        if (!(relative == "values/dolos_packages.xml" ||
+                relative ==~ /raw\/dolos_(medley|after|down)_[0-9]+\.mp4/ ||
+                relative ==~ /drawable-nodpi\/dolos_hold_[0-9]+\.png/) ||
+                !source.canonicalFile.toPath().startsWith(res.toPath()) ||
+                manifest[relative] != hashes.digest(source.bytes).encodeHex().toString()) {
+            throw new GradleException("Invalid boot overlay entry: " + relative)
+        }
+        paths.add(relative)
+    }
+    if (paths != manifest.keySet() || !paths.contains("values/dolos_packages.xml")) {
+        throw new GradleException("Incomplete boot overlay")
+    }
+    packRevision = hashes.digest(index.bytes).encodeHex().toString()
+}
+
 android {
     ndkVersion "23.2.8568313"
 
@@ -12,8 +42,9 @@ android {
         targetSdk 34
 
         versionName "12.1"
-        versionCode = 346
+        versionCode = 350
         buildConfigField "boolean", "REMOTE_BUILD", "false"
+        buildConfigField "String", "PACK_REVISION", '"public"'
 
         // Generate native debug symbols to allow Google Play to symbolicate our native crashes
         ndk.debugSymbolLevel = 'FULL'
@@ -50,6 +81,7 @@ android {
             }
 
             applicationId "dev.aster.console"
+            buildConfigField "String", "PACK_REVISION", '"' + packRevision + '"'
             dimension "root"
             buildConfigField "boolean", "ROOT_BUILD", "false"
         }
@@ -66,6 +98,8 @@ android {
             buildConfigField "boolean", "ROOT_BUILD", "false"
         }
     }
+
+    if (packDir != null) sourceSets.nonRoot.res.srcDir(new File(file(packDir), "res"))
 
     compileOptions {
         encoding "UTF-8"
