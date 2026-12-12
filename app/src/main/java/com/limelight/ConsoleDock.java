@@ -3,61 +3,151 @@ package com.limelight;
 import android.app.Activity;
 import android.app.Dialog;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.view.*;
 import android.widget.*;
 
 final class ConsoleDock {
-    static boolean isTV(Activity activity){
-        return activity.getPackageManager().hasSystemFeature("android.software.leanback")||
-            (activity.getResources().getConfiguration().uiMode&15)==android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+    static final int GOLD = 0xffffdaa0, PAPER = 0xfff5f2eb, MATTE = 0xff151e2a;
+
+    static boolean isTV(Activity activity) {
+        return activity.getPackageManager().hasSystemFeature("android.software.leanback") ||
+                (activity.getResources().getConfiguration().uiMode & 15) ==
+                        android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
     }
+
     interface Pick { void select(int index); }
-    static void show(Activity a,String[] labels,Pick pick){
+
+    static void show(Activity a,String[] labels,Pick pick) {
         show(a,"Kontrollzentrum",labels,pick);
     }
-    static void show(Activity a,String title,String[] labels,Pick pick){
+
+    static void show(Activity a,String title,String[] labels,Pick pick) {
         panel(a,title,null,labels,pick,-1);
     }
-    static Dialog panel(Activity a,String title,TextView detail,String[] labels,Pick pick,int dismissIndex){
-        Dialog sheet=new Dialog(a);
+
+    static Dialog panel(Activity a,String title,TextView detail,String[] labels,Pick pick,int dismissIndex) {
+        return panel(a,title,detail,labels,pick,dismissIndex,-1,-1);
+    }
+
+    static Dialog panel(Activity a,String title,TextView detail,String[] labels,Pick pick,int dismissIndex,
+                        int divider,int deferred) {
+        Dialog sheet = new Dialog(a) {
+            StickNavigation stick;
+            @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
+                if (stick == null) stick = new StickNavigation(getWindow().getDecorView());
+                return stick.onGenericMotion(getWindow().getDecorView(),e) || super.dispatchGenericMotionEvent(e);
+            }
+            @Override public void dismiss() {
+                if (stick != null) stick.cancel();
+                super.dismiss();
+            }
+        };
         sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        float density=a.getResources().getDisplayMetrics().density;
-        int pad=(int)(16*density);
-        LinearLayout panel=new LinearLayout(a);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(pad*2,pad,pad*2,pad);
-        panel.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xf2222e40,0xf20e141e}));
-        TextView heading=new TextView(a);heading.setText(title);heading.setTextSize(23);heading.setTextColor(Color.WHITE);panel.addView(heading);
-        if(detail!=null){
-            detail.setTextSize(16);detail.setTextColor(0xffdce5ef);detail.setPadding(0,pad/2,0,pad/2);
-            ScrollView scroll=new ScrollView(a);scroll.addView(detail);
-            int maxHeight=a.getResources().getDisplayMetrics().heightPixels/3;
-            detail.measure(View.MeasureSpec.makeMeasureSpec(a.getResources().getDisplayMetrics().widthPixels-4*pad,View.MeasureSpec.AT_MOST),0);
-            panel.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(maxHeight,detail.getMeasuredHeight())));
-        }
-        LinearLayout row=new LinearLayout(a);
-        boolean compact=a.getResources().getConfiguration().screenWidthDp<600;
-        if(compact)row.setOrientation(LinearLayout.VERTICAL);
-        panel.addView(row);
-        for(int i=0;i<labels.length;i++){
-            final int index=i;
-            Button b=new Button(a);b.setText(labels[i]);b.setTextSize(14);b.setAllCaps(false);
-            b.setOnFocusChangeListener((v,on)->{
-                GradientDrawable g=new GradientDrawable();g.setCornerRadius(pad*.5f);g.setColor(on?0xffeef3fb:0x222b3549);
-                b.setBackground(g);b.setTextColor(on?0xff111927:Color.WHITE);
-                b.animate().scaleX(on?1.025f:1).scaleY(on?1.025f:1).setDuration(150);
+        ScrollView scroll = content(a,title,detail,labels,index -> {
+            if (!sheet.isShowing()) return;
+            if (dismissIndex < 0 || dismissIndex == index) sheet.dismiss();
+            pick.select(index);
+        },divider,deferred);
+        sheet.setContentView(scroll);
+        Window window = sheet.getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(MATTE));
+        window.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        window.setDimAmount(.58f);
+        sheet.setOnKeyListener((dialog,key,e) -> {
+            if (key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_BACK) {
+                if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) sheet.cancel();
+                return true;
+            }
+            if (key == KeyEvent.KEYCODE_BUTTON_A) {
+                View focus = sheet.getCurrentFocus();
+                if (focus instanceof Button) {
+                    if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) focus.performClick();
+                    return true;
+                }
+            }
+            return false;
+        });
+        sheet.show();
+        int width = a.getResources().getDisplayMetrics().widthPixels;
+        window.setLayout(Math.min(width,Math.max(Math.round(width * .36f),
+                Math.round(320*a.getResources().getDisplayMetrics().density))),-1);
+        View first = scroll.findViewWithTag("firstAction");
+        if (first != null) {
+            first.requestFocusFromTouch();
+            first.post(()->{
+                if(sheet.isShowing() && !(sheet.getCurrentFocus() instanceof Button))first.requestFocusFromTouch();
             });
-            b.setTextColor(Color.WHITE);b.setBackgroundColor(0x22394456);
-            b.setOnClickListener(v->{if(dismissIndex<0||dismissIndex==index)sheet.dismiss();pick.select(index);});
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(compact?-1:0,(int)((compact?42:56)*density),compact?0:1);
-            lp.setMargins(0,pad/2,pad/3,0);row.addView(b,lp);
         }
-        sheet.setContentView(panel);Window window=sheet.getWindow();
-        window.setBackgroundDrawableResource(android.R.color.transparent);window.setGravity(Gravity.BOTTOM);
-        window.setLayout(-1,-2);window.setDimAmount(.35f);sheet.show();
-        row.getChildAt(0).requestFocus();panel.setTranslationY(pad*2);panel.setAlpha(0);
-        panel.animate().translationY(0).alpha(1).setDuration(220);
         return sheet;
+    }
+
+    private static ScrollView content(Activity a,String title,TextView detail,String[] labels,Pick pick,
+                                      int divider,int deferred) {
+        float d = a.getResources().getDisplayMetrics().density;
+        int pad = Math.round(22*d);
+        ScrollView scroll = new ScrollView(a);
+        scroll.setBackgroundColor(MATTE);
+        scroll.setClipToPadding(false);
+        scroll.setFillViewport(true);
+        LinearLayout panel = new LinearLayout(a);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(pad,2*pad,pad*2,2*pad);
+        scroll.addView(panel);
+        ImageView mark = new ImageView(a);
+        mark.setImageResource(R.drawable.dolos_flat);
+        panel.addView(mark,new LinearLayout.LayoutParams(pad,pad));
+        TextView heading = new TextView(a);
+        heading.setText(title);
+        heading.setTextSize(25);
+        heading.setTextColor(PAPER);
+        heading.setPadding(0,pad,0,pad);
+        panel.addView(heading);
+        if (detail != null) {
+            detail.setTextSize(16);
+            detail.setTextColor(0xffc7c6c1);
+            detail.setPadding(0,0,0,pad);
+            ScrollView description = new ScrollView(a);
+            description.addView(detail);
+            detail.measure(View.MeasureSpec.makeMeasureSpec(Math.round(330*d),View.MeasureSpec.AT_MOST),0);
+            panel.addView(description,new LinearLayout.LayoutParams(-1,Math.min(
+                    a.getResources().getDisplayMetrics().heightPixels/3,detail.getMeasuredHeight()+pad/2)));
+        }
+        for (int i=0;i<labels.length;i++) {
+            final int index=i;
+            if (i>0 && i==divider) {
+                View separator = new View(a);
+                separator.setBackgroundColor(0xff393b3b);
+                LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(d)));
+                line.setMargins(0,pad/2,0,pad/2);
+                panel.addView(separator,line);
+            }
+            Button b = new Button(a);
+            b.setText(labels[i]);
+            b.setTextSize(17);
+            b.setAllCaps(false);
+            b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            b.setPadding(pad/2,pad/2,pad/2,pad/2);
+            b.setMinimumHeight(Math.round(52*d));
+            b.setBackgroundColor(Color.TRANSPARENT);
+            b.setTextColor(PAPER);
+            b.setFocusable(true);
+            b.setOnFocusChangeListener((v,on) -> {
+                android.graphics.drawable.GradientDrawable frame = new android.graphics.drawable.GradientDrawable();
+                frame.setColor(on ? 0xff283343 : Color.TRANSPARENT);
+                frame.setStroke(Math.round(2*d),on ? GOLD : Color.TRANSPARENT);
+                frame.setCornerRadius(3*d);
+                b.setBackground(frame);
+                b.setTextColor(on ? GOLD : PAPER);
+            });
+            b.setOnClickListener(v -> pick.select(index));
+            if (i == 0) b.setTag("firstAction");
+            else if (i==deferred) {
+                b.setTag("windowAction");
+                b.setVisibility(View.GONE);
+            }
+            panel.addView(b,new LinearLayout.LayoutParams(-1,-2));
+        }
+        return scroll;
     }
 }

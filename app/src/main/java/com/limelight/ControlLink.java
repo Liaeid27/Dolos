@@ -152,7 +152,9 @@ final class ControlLink {
                 home.host.runOnUiThread(()->{if(closed)return;snapshot=status;
                     boolean changed=catalog!=null&&!catalog.equals(displayedCatalog);
                     if(changed){displayedCatalog=catalog;home.console.liveRows=live;}
-                    if(namesChanged(status)||changed)home.console.update();
+                    boolean sessionChanged=(!action.equals("transfers")||status.has("activeGame"))
+                            &&home.console.updateSession(status);
+                    if(namesChanged(status)||changed||sessionChanged)home.console.update();
                     home.console.web.evaluateJavascript(script,null);});
                 fetchMedia(host,pin,token,status.optInt("mediaCount",0),live==null?0:live.length());
             }catch(Exception e){home.host.runOnUiThread(()->fail(e instanceof IOException && e.getMessage()!=null && e.getMessage().length()<100?e.getMessage():"Keine Verbindung zur PC-Verwaltung."));}

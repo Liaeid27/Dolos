@@ -29,10 +29,9 @@ function remoteArt(box,game){
  box.prepend(im);next();
 }
 
-function remoteWall(game){
+function remoteWall(game,token){
  const key=game?.id||"";
- if(key===lastWall)return;
- lastWall=key;const token=++wallToken,walls=document.querySelectorAll(".wall");
+ const walls=document.querySelectorAll(".wall");
  function clear(){walls.forEach(w=>w.classList.remove("lit"));document.body.classList.remove("art")}
  if(!key){clear();return}
  const img=new Image(),tried=new Set(),id=remoteSteamId(game);

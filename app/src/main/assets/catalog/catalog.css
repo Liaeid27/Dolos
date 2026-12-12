@@ -40,3 +40,72 @@ body.art .homeSeal,body[data-page="store"] .homeSeal{display:none}
 
 body[data-page="home"] header{position:fixed;inset:0 0 auto;z-index:1}body[data-page="home"] #home{padding-top:12vh} @media(max-aspect-ratio:1/1){body[data-page="home"] #home{padding-top:10vh}}
 body.gta-preview[data-page=product] .wall{background-size:contain;background-repeat:no-repeat;transform:none;animation:none} body.gta-preview[data-page=product] #shots img{object-fit:contain;background:#10141e}
+
+/* TV console */
+:root{--ink:#0c1420;--line:#393b3b;--gold:#ffdaa0;--paper:#f6f3eb;background:var(--ink);color:var(--paper)}
+#scenery{background:var(--ink)}
+#scenery .homeSeal,#scenery canvas{display:none}
+#scenery .wall{animation:none;transform:none;transition:opacity .24s ease-out}
+.shade{background:#0b0d1066}
+nav img,#center .tray img{object-fit:contain;width:2rem;height:2rem;max-width:2rem;max-height:2rem;flex:none}
+nav small{font-size:.68rem;color:#c5c6c4;font-weight:600}
+#center,#gameOptions{position:fixed;inset:0;padding:0;z-index:10;background:#0406079e}
+#center .tray,#gameOptions .gameSheet{position:absolute;inset:0 0 0 auto;display:flex;flex-direction:column;align-items:stretch;width:min(100%,max(35vw,22rem));padding:6vh 5vw 5vh 2.6vw;background:#151e2a;border:0;border-left:1px solid #ffffff15;border-radius:0;box-shadow:none;overflow-y:auto;animation:openTray .14s ease-out}
+@keyframes openTray{from{transform:translateX(1rem);opacity:.45}}
+#center .tray>* ,#gameOptions .gameSheet>*{flex-shrink:0}
+#center .tray h2,#gameOptions .gameSheet h2{color:var(--paper);font:500 1.65rem/1.18 Roboto,"Segoe UI",sans-serif;letter-spacing:-.03em;margin:2.4vh 0 .9vh;overflow-wrap:anywhere}
+#switcher{display:block;color:#b9bbba;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 0 3vh}
+#dock{display:block;margin:0}
+#dock button,#gameOptions .gameSheet button{display:flex;align-items:center;text-align:left;width:100%;gap:1rem;min-height:min(2.9rem,7.35vh);padding:.5rem .85rem;font-size:1rem;font-weight:400;background:none;color:var(--paper);border:0;border-radius:.15rem;transition:background .1s}
+#dock button.group{margin-top:1.1rem;position:relative}
+#dock button.group:before{content:"";position:absolute;left:0;right:0;top:-.55rem;height:1px;background:var(--line)}
+#dock button svg{margin:0;width:1.14rem;height:1.14rem;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+#center .guide{margin-top:auto;padding-top:1.2rem;color:#c4c6c5;font-size:.8rem}
+#dock button:focus,#gameOptions .gameSheet button:focus,footer button:focus{outline:.135rem solid var(--gold);outline-offset:-.11rem;background:#283343;color:var(--gold);box-shadow:none;transform:none}
+@media (orientation:landscape){
+ header{height:13vh;padding:1vh 5vw 0}
+ header nav{gap:1.1rem;align-items:center}
+ header nav img{margin-right:1rem}
+ header nav button,header .tools button{background:none;color:#c5c8c8;font-size:1rem;opacity:1;border-radius:.1rem;padding:.35rem .5rem}
+ header nav button.active{color:var(--gold);box-shadow:inset 0 -2px var(--gold)}
+ header .tools button svg{width:1.25rem;height:1.25rem}
+ header .tools #profile{background:#32495e;color:#eee;border-radius:50%}
+ #scenery .wall,#scenery #ambientTrailer{background-position:center 40%;object-fit:cover}
+ body[data-page=home] #scenery .wall,body[data-page=home] #ambientTrailer{height:100vh;width:100%;top:0;background-position:center}
+ body[data-page=home] .shade{height:100vh;z-index:2;
+   background:linear-gradient(to bottom,rgba(9,16,27,.88),rgba(9,16,27,.43) 32%,rgba(9,16,27,.12) 57%,#0a111d 100%),
+              linear-gradient(to right,#09111dd9,rgba(9,17,29,.28) 75%)}
+ body[data-page=store] .shade{background:var(--ink)}
+ #home #hub{position:absolute;left:5vw;right:auto;top:auto;bottom:auto;top:68vh;width:85vw;padding:0;margin:0;transform:none;text-shadow:0 2px 6px #000b}
+ #home #hub h1{font-size:clamp(2rem,4vw,4rem);font-weight:350;line-height:1.2;letter-spacing:-.035em;margin:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #home #hub p{font-size:.94rem;color:var(--paper);margin:.6rem 0 0}
+ #home #rail{position:absolute;left:0;right:0;top:12vh;padding:1vh 5.9vw;height:21vh;gap:1.2vw;scroll-padding:5.9vw;align-items:center}
+ #rail .tile,#rail .tile.current{border:0;width:8.1vw;height:8.1vw;max-width:15vh;max-height:15vh;border-radius:.67rem;box-shadow:none;background:#1f3045;opacity:1;transform:none;transition:transform .14s ease-out,opacity .14s}
+ #rail .tile:not(.current){opacity:.82}
+ #rail .tile.bag{color:#e6eef7;background:#24486d}
+ #rail .tile img.wideCover{object-fit:contain}
+ #rail .tile.current:focus{transform:scale(1.08);z-index:1}
+ #rail .tile .placeholder{font-size:.76rem;overflow-wrap:anywhere}
+ #rail .tile:after{display:none}
+ #rail .tile:focus,.grid button.card:focus .art{outline:.14rem solid var(--gold);outline-offset:.15rem;box-shadow:none}
+ .grid .card .art{border-radius:.18rem;aspect-ratio:2/3}
+ .grid .card strong{font-size:.85rem}
+ #store .grid{padding:.52rem;gap:1.1rem}
+ #filters button,#order,#search,.actions button,#manager button,#orderPanel button{background:#242729;border-radius:.15rem;color:var(--paper);box-shadow:none}
+ #filters button.active{color:var(--gold);background:#35312b}
+ header button:focus,#filters button:focus,#order:focus,#search:focus,.actions button:focus,#manager button:focus,#orderPanel button:focus{outline:.14rem solid var(--gold)!important;outline-offset:.08rem;color:var(--gold)!important;background:#283343!important;box-shadow:none;transform:none}
+ footer{bottom:4vh;left:5vw;right:5vw;gap:1.6rem;align-items:center;color:#d9dbda;font-size:.86rem}
+ footer button{padding:.38rem .55rem;border-radius:.12rem}
+ #quick{margin-left:auto}
+}
+@media (orientation:portrait){footer,nav small,nav img{display:none!important}}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+#center:not([hidden])~footer,#gameOptions:not([hidden])~footer{opacity:0;pointer-events:none}
+@media(orientation:landscape){
+ body #store{height:75vh}
+ #filters button,#order,#search,.actions button,#manager button,#orderPanel button{background:#1b2939}
+ #filters button.active{background:#283343}
+ #rail .tile img:not(.wideCover){object-position:50% 30%}
+ #rail .tile img.wideCover{object-fit:cover}
+}

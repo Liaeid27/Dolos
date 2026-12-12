@@ -33,6 +33,32 @@ final class Catalog {
     int virtualAppId;
     int liveAppId;
     boolean liveRunning;
+    private String managedId="";
+    private int managedProfile=-1;
+    private boolean managedResumable;
+
+    boolean updateSession(JSONObject status){
+        JSONObject active=status.optJSONObject("activeGame");
+        String id=active==null?"":active.optString("id","");
+        int profile=active==null?-1:active.optInt("profile",0);
+        boolean canResume=directResume(status,profile,id);
+        if(id.equals(managedId)&&profile==managedProfile&&canResume==managedResumable)return false;
+        managedId=id;
+        managedProfile=profile;
+        managedResumable=canResume;
+        return true;
+    }
+
+    // Legacy live tiles cannot reopen a running session through /select.
+    static boolean directResume(JSONObject status,int profile,String id){
+        if(!id.matches("[0-9]{1,10}") || !status.has("directProfiles"))return false;
+        if(profile==0)return true;
+        JSONArray available=status.optJSONArray("directProfiles");
+        for(int i=0;available!=null && i<available.length();i++)
+            if(id.equals(available.optString(i)))return true;
+        return false;
+    }
+
     JSONArray liveRows=new JSONArray();
     private volatile Map<String,AppView.AppObject> entries=Collections.emptyMap();
     private static final Pattern REMOVE_TAG=Pattern.compile("\\[AC-REMOVE:([0-9]+)\\]");
@@ -40,6 +66,7 @@ final class Catalog {
         if(!ready)return;
         Map<String,AppView.AppObject> nextEntries=new HashMap<>();
         Set<String> removers=new HashSet<>(),seen=new HashSet<>();
+        boolean session=false;
         virtualAppId=0;liveAppId=0;liveRunning=false;
         JSONArray data=new JSONArray();
         String uuid=home.host.getIntent().getStringExtra(AppView.UUID_EXTRA);
@@ -51,6 +78,7 @@ final class Catalog {
         }
         for(int i=0;home.library!=null && i<home.library.getCount();i++){
             AppView.AppObject g=(AppView.AppObject)home.library.getItem(i);
+            if(g.isRunning)session=true;
             if("Virtual Display".equalsIgnoreCase(g.toString()))virtualAppId=g.app.getAppId();
             if("[Dolos Live]".equals(g.toString())){liveAppId=g.app.getAppId();liveRunning=g.isRunning;continue;}
             if(!home.belongsToProfile(g)) continue;
@@ -80,9 +108,11 @@ final class Catalog {
         for(int i=0;i<data.length();i++)try{
             JSONObject row=data.getJSONObject(i);String sid=row.optString("steamId");
             AppView.AppObject game=entries.get(row.getString("id"));
+            if(managedResumable && virtualAppId!=0 && managedProfile==home.profile && managedId.equals(sid)
+                    && "installed".equals(row.optString("state")))row.put("running",true);
             row.put("lastPlayed",history.getLong(sid.isEmpty()?game.toString():sid,0));
         }catch(JSONException ignored){}
-        String args=data.toString()+","+JSONObject.quote(home.profileName(home.profile))+","+com.limelight.preferences.ProfileSettings.group(home.host,"console").getBoolean("sound",true)+","+JSONObject.quote(home.profile==0 && uuid!=null?uuid+".0":"")+","+JSONObject.quote((uuid==null?"":uuid)+"."+home.profile);
+        String args=data.toString()+","+JSONObject.quote(home.profileName(home.profile))+","+com.limelight.preferences.ProfileSettings.group(home.host,"console").getBoolean("sound",true)+","+JSONObject.quote(home.profile==0 && uuid!=null?uuid+".0":"")+","+JSONObject.quote((uuid==null?"":uuid)+"."+home.profile)+","+session;
         if(!last.equals(args)){last=args;web.evaluateJavascript("loadCatalog("+args+")",done->{
             if(!BuildConfig.REMOTE_BUILD&&home.library!=null&&home.host instanceof AppView){
                 AppView activity=(AppView)home.host;
@@ -116,11 +146,9 @@ final class Catalog {
     void applyTheme(){
         boolean controller=ControllerPairing.connected()!=null;
         web.evaluateJavascript("window.tvInput="+ConsoleDock.isTV(home.host)+";if(window.tvInput)document.getElementById('pairPad').hidden="+(controller||!ConsoleHome.appearance(home.host).getBoolean("padPrompt",true)),null);
-        boolean enhanced="enhanced".equals(ConsoleHome.appearance(home.host).getString("theme","normal"));
         android.content.SharedPreferences settings=ConsoleHome.appearance(home.host);
         web.evaluateJavascript("window.tvTrailerAudio="+(!BuildConfig.REMOTE_BUILD&&settings.getBoolean("trailerAudio",true)),null);
         web.evaluateJavascript("setHomeDetails({time:"+settings.getBoolean("time",false)+",status:"+settings.getBoolean("status",false)+",recent:"+settings.getBoolean("recent",false)+"})",null);
-        web.evaluateJavascript("document.body.classList.toggle('enhanced',"+enhanced+")",null);
     }
     Catalog(ConsoleHome owner){
         home=owner;web=new WebView(home.host);
@@ -197,10 +225,7 @@ final class Catalog {
                 else if("close".equals(action))home.host.finish();
                 else if("studio".equals(action))ConsoleStudio.open(home.host,u.getLastPathSegment(),home.host.getIntent().getStringExtra(AppView.UUID_EXTRA),home.host.getSharedPreferences("studio",0).getString("lastHost",null));
                 else if("settings".equals(action))ConsoleStudio.open(home.host,"video",home.host.getIntent().getStringExtra(AppView.UUID_EXTRA),home.host.getSharedPreferences("studio",0).getString("lastHost",null));
-                else if("wifi".equals(action)){
-                    try{home.host.startActivity(new android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS));}
-                    catch(android.content.ActivityNotFoundException e){home.host.startActivity(new android.content.Intent(android.provider.Settings.ACTION_SETTINGS));}
-                }
+                else if("wifi".equals(action))ControllerPairing.wifi(home.host);
                 else if("bluetooth".equals(action))ControllerPairing.show(home.host);
                 else if("profile".equals(action))home.chooseProfile();
                 else if("power".equals(action))home.power();
@@ -226,31 +251,37 @@ final class Catalog {
             }
         });
         StickNavigation.attach(web);
-        web.setOnKeyListener((v,key,event)->{
-            if(key==KeyEvent.KEYCODE_BUTTON_A || key==KeyEvent.KEYCODE_DPAD_CENTER){
-                if(event.getAction()==KeyEvent.ACTION_UP)web.evaluateJavascript(
-                    "document.activeElement.tagName==='INPUT'",isInput->{
-                    if("true".equals(isInput)){
-                        android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)home.host.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
-                        if(ConsoleDock.isTV(home.host))web.evaluateJavascript("openTvKeyboard(document.activeElement)",null);else ime.showSoftInput(web,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
-                    } else web.evaluateJavascript("document.activeElement.click()",null);
-                });
-                return true;
-            }
-            if(key==KeyEvent.KEYCODE_BUTTON_L1||key==KeyEvent.KEYCODE_BUTTON_R1||key==KeyEvent.KEYCODE_BUTTON_L2||key==KeyEvent.KEYCODE_BUTTON_R2){
-                if(event.getAction()==KeyEvent.ACTION_UP){
-                    String route=key==KeyEvent.KEYCODE_BUTTON_L1?"home":key==KeyEvent.KEYCODE_BUTTON_R1?"store":key==KeyEvent.KEYCODE_BUTTON_R2?"next":"previous";
-                    web.evaluateJavascript("shoulder('"+route+"')",null);
-                }return true;
-            }
-            if(key==KeyEvent.KEYCODE_BUTTON_Y){if(event.getAction()==KeyEvent.ACTION_UP)web.evaluateJavascript("gameOptionsForFocus()",null);return true;}
-            if(key==KeyEvent.KEYCODE_MENU || key==KeyEvent.KEYCODE_BUTTON_START || key==KeyEvent.KEYCODE_BUTTON_MODE){
-                if(event.getAction()==KeyEvent.ACTION_UP)web.evaluateJavascript(key==KeyEvent.KEYCODE_BUTTON_MODE?"controls()":"gameOptionsForFocus()",null);return true;
-            }
-            if(key!=KeyEvent.KEYCODE_BACK && key!=KeyEvent.KEYCODE_BUTTON_B)return false;
-            if(event.getAction()==KeyEvent.ACTION_UP)web.evaluateJavascript("back()",null);
-            return true;
-        });
+        web.setFocusableInTouchMode(true);
+        web.setOnKeyListener((v,key,event)->handleShortcut(event));
         web.requestFocus();web.loadUrl(ORIGIN+"index.html");
+    }
+
+    boolean handleShortcut(KeyEvent event){
+        if(!ready || (event.getAction()!=KeyEvent.ACTION_DOWN && event.getAction()!=KeyEvent.ACTION_UP))return false;
+        int key=event.getKeyCode();
+        boolean activate=event.getAction()==KeyEvent.ACTION_UP && !event.isCanceled();
+        if(key==KeyEvent.KEYCODE_BUTTON_A || key==KeyEvent.KEYCODE_DPAD_CENTER){
+            if(activate)web.evaluateJavascript(
+                "document.activeElement.tagName==='INPUT'",isInput->{
+                if("true".equals(isInput)){
+                    android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)home.host.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+                    if(ConsoleDock.isTV(home.host))web.evaluateJavascript("openTvKeyboard(document.activeElement)",null);else ime.showSoftInput(web,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                } else web.evaluateJavascript("document.activeElement.click()",null);
+            });
+            return true;
+        }
+        if(key==KeyEvent.KEYCODE_BUTTON_L1||key==KeyEvent.KEYCODE_BUTTON_R1||key==KeyEvent.KEYCODE_BUTTON_L2||key==KeyEvent.KEYCODE_BUTTON_R2){
+            if(activate){
+                String route=key==KeyEvent.KEYCODE_BUTTON_L1?"home":key==KeyEvent.KEYCODE_BUTTON_R1?"store":key==KeyEvent.KEYCODE_BUTTON_R2?"next":"previous";
+                web.evaluateJavascript("shoulder('"+route+"')",null);
+            }return true;
+        }
+        if(key==KeyEvent.KEYCODE_BUTTON_X || key==KeyEvent.KEYCODE_BUTTON_Y){if(activate)web.evaluateJavascript("gameOptionsForFocus()",null);return true;}
+        if(key==KeyEvent.KEYCODE_MENU || key==KeyEvent.KEYCODE_BUTTON_START){
+            if(activate)web.evaluateJavascript("controls()",null);return true;
+        }
+        if(key!=KeyEvent.KEYCODE_BACK && key!=KeyEvent.KEYCODE_BUTTON_B)return false;
+        if(activate)web.evaluateJavascript("back()",null);
+        return true;
     }
 }
