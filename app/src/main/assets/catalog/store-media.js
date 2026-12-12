@@ -70,6 +70,7 @@ function playFilm(video,url,silent){
 }
 function resumeAmbient(){if(page==="home")scheduleTrailer(current());else if(page==="product")scheduleTrailer(product,"product")}
 function scheduleTrailer(g,where="home"){
+ if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
  stopMedia();const epoch=mediaEpoch;if(!g?.id)return;
  setTimeout(()=>{if(epoch===mediaEpoch)detailsFor(g)},400);
  idleTimer=setTimeout(async()=>{
@@ -99,14 +100,15 @@ function loadProduct(g){
  })
 }
 function closeCinema(){stopMedia();$("#cinema").hidden=true;$("#largeShot").hidden=true;(cinemaOrigin||$("#launch")).focus();resumeAmbient()}
-function closeOptions(){const saved=optionFocus;$("#gameOptions").hidden=true;if(saved?.isConnected)saved.focus();resumeAmbient()}
+function closeOptions(){const saved=optionFocus;$("#gameOptions").hidden=true;if(dirtyShelf){dirtyShelf=false;if(page==="home")showHome();else if(page==="store")showStore(saved?.dataset.id)}
+ if(saved?.isConnected)saved.focus();resumeAmbient()}
 function gameOptionsForFocus(){if(!$("#gameOptions").hidden){closeOptions();return}if(!$("#center").hidden||!$("#cinema").hidden)return;const id=document.activeElement?.closest("[data-id]")?.dataset.id;const g=items.find(x=>x.id===id)||(page==="product"?product:null);if(g?.id)openGameOptions(g)}
 function openGameOptions(g){
  if(!$("#cinema").hidden||!$("#center").hidden)return;
  stopMedia();optionFocus=document.activeElement;const box=$(".gameSheet");box.replaceChildren();
  const h=document.createElement("h2");h.textContent=g.name;box.append(h);
  function add(text,fn){button(box,text,()=>{closeOptions();fn()})}
- add("Spielseite öffnen",()=>detail(g));add(download(g)?"Installieren":"Spielen",()=>playGame(g));
+ add("Spielseite öffnen",()=>detail(g));add(download(g)?"Installieren":g.running?"Fortsetzen":"Spielen",()=>playGame(g));
  add(g.pinned?"Aus Spielen entfernen":"Zu Spielen hinzufügen",()=>{g.pinned=!g.pinned;native(g.pinned?"pin":"unpin",g.id);if(page==="home")showHome()});
  if(g.steamId)add("Speicherpfad für dieses Profil",()=>native("savepath",g.steamId));
  if(g.removable)add("Deinstallieren",()=>native("remove",g.id));

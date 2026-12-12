@@ -2,17 +2,17 @@
 
 Dolos TV wählt beim Start ein vollständiges Paket. Beim Laden bewegt sich das Motiv des letzten Bilds leise weiter. **Energie → Konsole schließen** spielt den zugehörigen Abschaltfilm und beendet die App. Nach einem Absturz startet Dolos mit einer neuen Auswahl. Es spielt keinen nachgeholten Abschaltfilm.
 
-Bereits gewählte Filme haben Vorrang. Unter **Einstellungen → Darstellung → Start und Abschalten** lassen sich „Zufälliges Medley“ und „Passend zum Startfilm“ wieder aktivieren. Bei einer Vorschau bleibt die Reihenfolge erhalten. Ohne eingebundene Pakete stehen die bisherigen Animationen zur Verfügung.
+Bereits gewählte Filme haben Vorrang. Unter **Einstellungen → Darstellung → Start und Abschalten** lassen sich „Zufälliges Medley“ und „Passend zum Startfilm“ wieder aktivieren. Bei einer Vorschau bleibt die Reihenfolge erhalten. Ohne eingebundene Pakete gilt der kurze Dolos-Logo-Film als Standard. Orbit und Community- oder eigene Filme bleiben verfügbar. Eine zuvor gewählte Mythologie-Animation wird auf den Standard zurückgesetzt.
 
 ## Auswahl
 
 Die Historie gilt für die Konsole. Bei mindestens zwei verfügbaren Paketen hat das zuletzt gewählte Paket Gewicht null. Für die anderen ergibt sich das Gewicht aus `1 + ln(1 + Alter)`. Das Alter zählt zwischenzeitliche Starts und wächst bis zur Obergrenze eines 64-Bit-Zählers. Noch nie verwendete Pakete erhalten als Anfangsalter die doppelte Zahl der verfügbaren Pakete. Die Gewichte werden für jede Ziehung neu normiert.
 
-Der Launcher schreibt Sitzungskennung, Auswahl und Zähler vor der Wiedergabe synchron. Der Prozess hält das Paket bis zum Ende der Sitzung fest. Profilwechsel und erneutes Erstellen einer Activity ziehen keinen neuen Film. Die manuelle Abschaltwahl des Startprofils gilt auch nach einem Profilwechsel. Bei Decoderfehlern greift der bisherige Kompatibilitätsfilm. Eine nicht abspielbare Ladeschleife lässt das Haltebild stehen. Betroffene Pakete werden bis zur nächsten Build- oder Medienrevision aus der Auswahl genommen.
+Der Launcher schreibt Sitzungskennung, Auswahl und Zähler vor der Wiedergabe synchron. Der Prozess hält das Paket bis zum Ende der Sitzung fest. Profilwechsel und erneutes Erstellen einer Activity ziehen keinen neuen Film. Die manuelle Abschaltwahl des Startprofils gilt auch nach einem Profilwechsel. Bei Decoderfehlern greift ein kurzer Kompatibilitätsfilm mit dem Dolos-Logo. Eine nicht abspielbare Ladeschleife lässt das Haltebild stehen. Betroffene Pakete werden bis zur nächsten Build- oder Medienrevision aus der Auswahl genommen.
 
 ## Pakete beim Bauen einbinden
 
-Der Quellbaum enthält keine zusätzlichen Filmpakete. Ohne Gradle-Option bleibt der Standard-Build bei den bisherigen Filmen. Die Option `dolosPacks` gilt ausschließlich für die TV-Variante `nonRoot`. Die Medien und das Manifest liegen außerhalb des Checkouts. Nur Material verwenden, für das die nötigen Rechte vorliegen.
+Der Quellbaum enthält keine zusätzlichen Filmpakete. Ohne Gradle-Option enthält der Standard-Build keine zusätzlichen Medleys. Die Option `dolosPacks` gilt ausschließlich für die TV-Variante `nonRoot`. Die Medien und das Manifest liegen außerhalb des Checkouts. Nur Material verwenden, für das die nötigen Rechte vorliegen.
 
 Pro ID werden drei MP4-Dateien mit H.264 Main 3.2, 1280 × 720, 60 Bildern/s und AAC-LC Stereo 48 kHz sowie eine PNG-Datei mit dem letzten Startbild benötigt. Die Schleife enthält eine stumme Tonspur. Ein Beispiel für das JSON-Manifest mit relativen Pfaden und Platzhaltern für die SHA-256-Werte folgt.
 

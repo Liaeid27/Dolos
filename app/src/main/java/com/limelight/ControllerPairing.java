@@ -12,6 +12,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 final class ControllerPairing {
+    static final String TV_PAIR="com.google.android.intent.action.CONNECT_INPUT";
     static InputDevice connected() {
         InputDevice first = null;
         for (int id : InputDevice.getDeviceIds()) {
@@ -27,21 +28,20 @@ final class ControllerPairing {
     }
 
     static void show(Activity activity) {
-        if (android.os.Build.VERSION.SDK_INT < 17) { openSettings(activity, false); return; }
-        InputManager manager = (InputManager) activity.getSystemService(Context.INPUT_SERVICE);
         TextView details = new TextView(activity);
         Runnable refresh = () -> {
             InputDevice device = connected();
-            String status = device == null ? "Android erkennt noch kein Gamepad." : "Als Gamepad erkannt: " + device.getName();
-            details.setText(status + "\n\nStadia-Controller: Stadia + Y etwa 2 Sekunden halten, bis die Taste orange blinkt. Unter „Zubehör koppeln“ den Stadia Controller auswählen und die Kopplung bestätigen."
-                    + "\n\nSchon gekoppelt? Zum Wiederverbinden die Stadia-Taste halten, bis sie weiß blinkt. Bleibt die Verbindung aus, unter „Gekoppelte Geräte“ den alten Stadia-Eintrag entfernen und erneut koppeln.");
+            details.setText(device == null ? "Kein Gamepad erkannt. Verbinde dein Zubehör in den Android-Einstellungen."
+                    : "Verbundenes Gamepad\n" + device.getName());
         };
         refresh.run();
-        Dialog guide = ConsoleDock.panel(activity, "Controller verbinden", details,
-                new String[]{"Zubehör koppeln", "Gekoppelte Geräte", "Fertig"}, index -> {
-                    if (index < 2) openSettings(activity, index == 0);
+        Dialog guide = ConsoleDock.panel(activity, "Bluetooth und Zubehör", details,
+                new String[]{"Zubehör koppeln", "Bluetooth-Einstellungen", "Zurück"}, index -> {
+                    if (index == 0) openSettings(activity, ConsoleDock.isTV(activity) ? TV_PAIR : Settings.ACTION_BLUETOOTH_SETTINGS);
+                    if (index == 1) openSettings(activity, Settings.ACTION_BLUETOOTH_SETTINGS);
                 }, 2);
-        if (manager == null) return;
+        InputManager manager = (InputManager) activity.getSystemService(Context.INPUT_SERVICE);
+        if (android.os.Build.VERSION.SDK_INT < 17 || manager == null) return;
         InputManager.InputDeviceListener listener = new InputManager.InputDeviceListener() {
             public void onInputDeviceAdded(int id) { refresh.run(); }
             public void onInputDeviceChanged(int id) { refresh.run(); }
@@ -51,14 +51,20 @@ final class ControllerPairing {
         guide.setOnDismissListener(d -> manager.unregisterInputDeviceListener(listener));
     }
 
-    private static void openSettings(Activity activity, boolean pair) {
-        String[] actions = pair && ConsoleDock.isTV(activity)
-                ? new String[]{"com.google.android.intent.action.CONNECT_INPUT", Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SETTINGS}
-                : new String[]{Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SETTINGS};
-        for (String action : actions) {
+    static void wifi(Activity activity) {
+        ConsoleDock.panel(activity, "WLAN", null, new String[]{"WLAN-Einstellungen öffnen", "Zurück"},
+                index -> { if (index == 0) openSettings(activity, Settings.ACTION_WIFI_SETTINGS); }, 1);
+    }
+
+    static void openSettings(Activity activity, String target) {
+        // Vendor TV builds do not all export the same settings screens.
+        String[] routes=TV_PAIR.equals(target)
+                ? new String[]{target, Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SETTINGS}
+                : new String[]{target, Settings.ACTION_SETTINGS};
+        for (String action : routes) {
             try { activity.startActivity(new Intent(action)); return; }
-            catch (ActivityNotFoundException | SecurityException ignored) { }
+            catch (ActivityNotFoundException | SecurityException unavailable) { /* try general settings */ }
         }
-        Toast.makeText(activity, "In den Einstellungen der Box „Fernbedienungen und Zubehör“ öffnen.", Toast.LENGTH_LONG).show();
+        Toast.makeText(activity, "Öffne die Systemeinstellungen über die Startseite des Geräts.", Toast.LENGTH_LONG).show();
     }
 }

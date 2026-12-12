@@ -1,10 +1,10 @@
 "use strict";
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const sources=["Alle Quellen","Dolos","Steam Deck Repo","VidSwap","Eigener PC"], types=["Alle Animationen","Start","Abschalten"];
-const builtin=[["dolos","Original und Abguss"],["galerie","Skulpturengalerie"],["helm","Flügelhelm"],["portikus","Säulengang"],["signet","Siegel"],["stich","Kupferstich"],["maske","Astrolabium"],["orbit","Orbit"]].flatMap(([id,title])=>["on","off"].map(mode=>({id,title,mode,source:"Dolos",author:"Dolos",image:"still_"+id+"_"+mode+".jpg"})));
+const builtin=[["orbit","Orbit"]].flatMap(([id,title])=>["on","off"].map(mode=>({id,title,mode,source:"Dolos",author:"Dolos",image:"still_"+id+"_"+mode+".jpg"})));
 builtin.push({id:"aster",title:"ASTER · Erster Auftakt",mode:"on",source:"Dolos",author:"Dolos",image:""});
 const streamPages=["video","audio","controller","advanced"];
-const labels={homeinfo:"Startbildschirm",system:"Konsole und Verbindung",appearance:"Darstellung",library:"Start und Abschalten",themes:"Erscheinungsbild",updates:"Systemupdate",video:"Bild und Streaming",audio:"Ton",controller:"Controller und Eingabe",advanced:"Weitere Optionen"};
+const labels={homeinfo:"Startbildschirm",system:"Konsole und Verbindung",appearance:"Darstellung",library:"Start und Abschalten",updates:"Systemupdate",video:"Bild und Streaming",audio:"Ton",controller:"Controller und Eingabe",advanced:"Erweitert"};
 const compact=matchMedia("(max-aspect-ratio:1/1)");
 let indexView=false;
 function mobileIndex(){
@@ -27,19 +27,21 @@ const link=(action,row={})=>{location.href="studio://"+action+"/"+encodeURICompo
 function notice(t){$("#status").textContent=t}
 function available(v){$("#install").hidden=!v;$("#install").textContent="Build "+v+" installieren"}
 function studioState(data){
- state=data;$("#menuBinding").textContent="Spielmenü · "+(["Start halten","Select halten","R3 halten","L3 halten"][data.menuBinding||0]);$("#menuBinding").onclick=()=>link("menuBinding");
+ state=data;
+ const bindings=["Start halten","Select halten","R3 halten","L3 halten","Nur Fernbedienung"];
+ $("#menuBinding").textContent="Spielmenü · "+(bindings[data.menuBinding]||bindings[0]);$("#menuBinding").onclick=()=>link("menuBinding");
  $("#faceLayout").textContent="Aktionstasten · "+(["Standard","A/B tauschen","X/Y tauschen","A/B und X/Y tauschen"][data.faceLayout||0]);$("#faceLayout").onclick=()=>link("faceLayout");$("#padPrompt").textContent="Kopplung beim Start anbieten · "+(data.padPrompt?"Ein":"Aus");$("#padPrompt").setAttribute("aria-pressed",String(!!data.padPrompt));
- $("#bluetoothPad").onclick=()=>link("bluetooth");$("#padPrompt").onclick=()=>link("padPrompt");$$("[data-info]").forEach(b=>{const key=b.dataset.info,on=!!data[key];if(key==="trailerAudio")b.hidden=!data.tvEdition;b.textContent=b.textContent.split(" · ")[0]+" · "+(on?"Ein":"Aus");b.setAttribute("aria-pressed",String(on));b.onclick=()=>link("homeinfo",{id:key})});$(".route").hidden=!data.route;$(".route").textContent="Letzter Spielstream · "+(data.route||"");$$("[data-console]").forEach(b=>b.hidden=b.dataset.console!=="setup"&&!data.connectedMenu);document.body.classList.toggle("enhanced",data.theme==="enhanced");$("#version").textContent="Installiert · Build "+data.build;
+ $("#wifiSettings").onclick=()=>link("wifi");$("#accessories").onclick=$("#bluetoothPad").onclick=()=>link("bluetooth");$("#padPrompt").onclick=()=>link("padPrompt");$$("[data-info]").forEach(b=>{const key=b.dataset.info,on=!!data[key];if(key==="trailerAudio")b.hidden=!data.tvEdition;b.textContent=b.textContent.split(" · ")[0]+" · "+(on?"Ein":"Aus");b.setAttribute("aria-pressed",String(on));b.onclick=()=>link("homeinfo",{id:key})});$(".route").hidden=!data.route;$(".route").textContent="Letzter Spielstream · "+(data.route||"");$$("[data-console]").forEach(b=>b.hidden=b.dataset.console!=="setup"&&!data.connectedMenu);$("#version").textContent="Installiert · Build "+data.build;
  if(!started){started=true;openPage(labels[data.section]?data.section:"appearance");document.querySelector("nav .active").focus();if(compact.matches&&data.section==="appearance")mobileIndex()}
  else if(selected)detail(selected);else if(page==="library")draw();
- $$("[data-theme]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.theme===state.theme)));
+
 }
-function nextCategory(step){const nav=$$("nav [data-page]");const i=nav.indexOf($("nav .active"));const b=nav[(i+step+nav.length)%nav.length];openPage(b.dataset.page);b.focus()}
+function nextCategory(step){if(editing||!$("#filterChoices").hidden||window.closeTvKeyboard?.())return;const nav=$$("nav [data-page]");const i=nav.indexOf($("nav .active"));const b=nav[(i+step+nav.length)%nav.length];openPage(b.dataset.page);b.focus()}
 function openPage(name){
- indexView=false;document.body.classList.remove("indexView");$(".crumb").textContent=compact.matches?"Einstellungen":"Dolos";page=name;selected=null;$("#filterChoices").hidden=true;notice("");editing=null;for(const id of ["system","appearance","library","themes","homeinfo","updates","details","streamPage"])$("#"+id).hidden=id!==(streamPages.includes(name)?"streamPage":name);
+ indexView=false;document.body.classList.remove("indexView");$(".crumb").textContent=compact.matches?"Einstellungen":"Dolos";page=name;selected=null;$("#filterChoices").hidden=true;notice("");editing=null;for(const id of ["system","appearance","library","homeinfo","updates","details","streamPage"])$("#"+id).hidden=id!==(streamPages.includes(name)?"streamPage":name);
  $("#pairSettings").hidden=name!=="controller";
  if(streamPages.includes(name)){renderOptions();link("stream")}
- $$("nav [data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===(["library","themes","homeinfo"].includes(name)?"appearance":name)));
+ $$("nav [data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===(["library","homeinfo"].includes(name)?"appearance":name)));
  $("#title").textContent=labels[name];if(name==="library")draw();
 }
 function showLocalFilms(){
@@ -83,23 +85,39 @@ function detail(r){
  function add(label,action){const b=document.createElement("button");b.textContent=label;b.onclick=()=>link(action,r);actions.append(b)}
  add("Vorschau","preview");if(!saved(r))add("Herunterladen","download");else{if(!isActive(r))add("Für "+kindName(r)+" anwenden","apply");else{const s=document.createElement("span");s.textContent="✓ Aktiv";actions.append(s)}if(r.source!=="Dolos")add(r.id==="paired_pc_start"?"Vom Ger\u00e4t entfernen":"Download entfernen","delete")}
 }
-function goBack(){if(window.closeTvKeyboard?.())return;if(indexView){link("close");return}if(!$("#filterChoices").hidden){$("#filterChoices").hidden=true;$("#source").focus();return}if(editing){editing=null;renderOptions();return}if(selected){openPage("library");const b=$$(".card").find(b=>b.dataset.key===lastKey);(b||$("#search")).focus()}else if(["library","themes","homeinfo"].includes(page)){openPage("appearance");$("[data-sub]").focus()}else if(compact.matches)mobileIndex();else link("close")}
-$("#back").onclick=goBack;$$("[data-page]").forEach(b=>b.onclick=()=>openPage(b.dataset.page));$$("[data-sub]").forEach(b=>b.onclick=()=>{openPage(b.dataset.sub);document.querySelector("main section:not([hidden]) button")?.focus()});
+let filterOrigin;
+function goBack(){if(window.closeTvKeyboard?.())return;if(indexView){link("close");return}if(!$("#filterChoices").hidden){$("#filterChoices").hidden=true;(filterOrigin||$("#source")).focus();return}if(editing){const key=editing.key;editing=null;renderOptions();$$("[data-option]").find(b=>b.dataset.option===key)?.focus();return}if(selected){openPage("library");const b=$$(".card").find(b=>b.dataset.key===lastKey);(b||$("#search")).focus()}else if(["library","homeinfo"].includes(page)){const prev=page;openPage("appearance");$$("[data-sub]").find(b=>b.dataset.sub===prev)?.focus()}else if(compact.matches)mobileIndex();else link("close")}
+$("#back").onclick=goBack;const sectionFocus=new Map();
+function enterSection(){
+ const nodes=$$("main button,main input").filter(b=>b.offsetWidth&&!b.disabled);
+ (nodes.find(b=>(b.id||b.dataset.option||b.dataset.sub||b.dataset.console)===sectionFocus.get(page))||nodes[0])?.focus()
+}
+document.addEventListener("focusin",e=>{
+ const b=e.target;
+ if(!b.closest("main"))return;
+ const key=b.id||b.dataset.option||b.dataset.sub||b.dataset.console;
+ if(key)sectionFocus.set(page,key)
+});
+$$("[data-page]").forEach(b=>b.onclick=()=>{openPage(b.dataset.page);enterSection()});$$("[data-sub]").forEach(b=>b.onclick=()=>{openPage(b.dataset.sub);document.querySelector("main section:not([hidden]) button")?.focus()});
 $$("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;from=0;notice("");draw();if(tab==="browse")discover()});
 $("#search").oninput=()=>{from=0;draw()};function filterMenu(isSource){
  const trigger=$(isSource?"#source":"#type"), choices=$("#filterChoices"),names=isSource?sources:types;
  choices.replaceChildren();choices.hidden=false;
  names.forEach((label,i)=>{const b=document.createElement("button");b.textContent=label;b.setAttribute("aria-pressed",String(i===(isSource?src:kind)));b.onclick=()=>{if(isSource)src=i;else kind=i;from=0;choices.hidden=true;draw();trigger.focus()};choices.append(b)});
- choices.querySelector("[aria-pressed=true]").focus()
+ filterOrigin=trigger;choices.querySelector("[aria-pressed=true]").focus()
 }
 $("#source").onclick=()=>filterMenu(true);$("#type").onclick=()=>filterMenu(false);
 for(const [id,step] of [["prev",-12],["next",12]])$("#"+id).onclick=()=>{from+=step;draw();$(".card")?.focus()};
-$$("[data-theme]").forEach(b=>b.onclick=()=>link("theme",{id:b.dataset.theme}));$("#check").onclick=()=>link("check");$("#install").onclick=()=>link("install");
+$("#check").onclick=()=>link("check");$("#install").onclick=()=>link("install");
 
 document.addEventListener("keydown",e=>{
  if(e.key==="Escape"){e.preventDefault();goBack();return}
  const dir={ArrowRight:[1,0],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowUp:[0,-1]}[e.key];
  if(!dir||(e.target.tagName==="INPUT"&&dir[0]))return;
+ if(!compact.matches&&e.target.closest("nav")){
+   e.preventDefault();
+   if(dir[1])nextCategory(dir[1]);else if(dir[0]>0)enterSection();return
+ }
  const active=document.activeElement,box=active.getBoundingClientRect();
  let best,score=Infinity;
  for(const b of $$("button,input")){

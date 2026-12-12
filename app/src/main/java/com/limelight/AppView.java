@@ -71,6 +71,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
             }else if(event.getAction()==android.view.KeyEvent.ACTION_DOWN)coverKeys.put(key,true);
             return true;
         }
+        if (home!=null && home.console.web.hasFocus() && home.console.handleShortcut(event)) return true;
         return super.dispatchKeyEvent(event);
     }
     private static boolean coverNavigation(int key){

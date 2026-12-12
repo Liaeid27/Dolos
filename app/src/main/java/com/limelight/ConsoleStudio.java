@@ -20,7 +20,7 @@ import javax.net.ssl.HttpsURLConnection;
 
 public class ConsoleStudio extends Activity {
     private static final String ORIGIN="https://studio.invalid/";
-    static final String[] BUILTINS={"dolos","orbit","maske","stich","signet","portikus","helm","galerie"};
+    static final String[] BUILTINS={"orbit"};
     static final ExecutorService transfers=Executors.newSingleThreadExecutor();
     private WebView web;
     private SharedPreferences prefs;
@@ -118,7 +118,7 @@ public class ConsoleStudio extends Activity {
     static String message(Exception e){return e.getMessage()==null?"Vorgang fehlgeschlagen.":e.getMessage();}
     void sync(){
         try{
-            JSONObject d=new JSONObject().put("menuBinding",ConsoleHome.appearance(this).getInt("menuBinding",0)).put("faceLayout",ConsoleHome.appearance(this).getInt("faceLayout",0)).put("padPrompt",ConsoleHome.appearance(this).getBoolean("padPrompt",true)).put("tvEdition",!BuildConfig.REMOTE_BUILD).put("trailerAudio",ConsoleHome.appearance(this).getBoolean("trailerAudio",true)).put("theme",ConsoleHome.appearance(this).getString("theme","normal")).put("route",prefs.getString("route","")).put("time",ConsoleHome.appearance(this).getBoolean("time",false)).put("status",ConsoleHome.appearance(this).getBoolean("status",false)).put("recent",ConsoleHome.appearance(this).getBoolean("recent",false)).put("build",BuildConfig.VERSION_CODE).put("section",getIntent().getStringExtra("section")).put("connectedMenu",getIntent().getBooleanExtra("libraryHost",false));
+            JSONObject d=new JSONObject().put("menuBinding",ConsoleHome.appearance(this).getInt("menuBinding",0)).put("faceLayout",ConsoleHome.appearance(this).getInt("faceLayout",0)).put("padPrompt",ConsoleHome.appearance(this).getBoolean("padPrompt",true)).put("tvEdition",!BuildConfig.REMOTE_BUILD).put("trailerAudio",ConsoleHome.appearance(this).getBoolean("trailerAudio",true)).put("route",prefs.getString("route","")).put("time",ConsoleHome.appearance(this).getBoolean("time",false)).put("status",ConsoleHome.appearance(this).getBoolean("status",false)).put("recent",ConsoleHome.appearance(this).getBoolean("recent",false)).put("build",BuildConfig.VERSION_CODE).put("section",getIntent().getStringExtra("section")).put("connectedMenu",getIntent().getBooleanExtra("libraryHost",false));
             d.put("on",Medley.choice(this,"on")).put("off",Medley.choice(this,"off"))
                 .put("medleyOn",Medley.available(this,"on")).put("medleyOff",Medley.available(this,"off"));
             JSONArray files=new JSONArray();for(String k:prefs.getAll().keySet())if(k.startsWith("file.")&&film(this,k.substring(5),"on")!=null)files.put(new JSONObject(prefs.getString(k,"{}")));
@@ -138,7 +138,10 @@ public class ConsoleStudio extends Activity {
             case "close":finish();break;
             case "pcfilm":importPcFilm();break;
             case "bluetooth":ControllerPairing.show(this);break;
-            case "menuBinding":case "faceLayout":
+            case "wifi":ControllerPairing.wifi(this);break;
+            case "menuBinding":
+                ConsoleHome.appearance(this).edit().putInt(action,(ConsoleHome.appearance(this).getInt(action,0)+1)%StreamMenuBinding.OPTIONS).apply();sync();break;
+            case "faceLayout":
                 ConsoleHome.appearance(this).edit().putInt(action,(ConsoleHome.appearance(this).getInt(action,0)+1)%4).apply();sync();break;
             case "padPrompt":
                 ConsoleHome.appearance(this).edit().putBoolean("padPrompt",!ConsoleHome.appearance(this).getBoolean("padPrompt",true)).apply();sync();break;
@@ -150,7 +153,6 @@ public class ConsoleStudio extends Activity {
             case "stream":if(stream==null)reloadStream();else sendOptions();break;
             case "option":if(stream!=null){stream.change(row);sendOptions();}break;
             case "homeinfo":String field=row.optString("id");if(Arrays.asList("time","recent","status","trailerAudio").contains(field))ConsoleHome.appearance(this).edit().putBoolean(field,!ConsoleHome.appearance(this).getBoolean(field,"trailerAudio".equals(field))).apply();sync();break;
-            case "theme":ConsoleHome.appearance(this).edit().putString("theme","enhanced".equals(key)?key:"normal").apply();sync();break;
             case "apply":
                 if(local==null&&!("aster".equals(key)&&"on".equals(mode)))throw new IOException("Bitte zuerst herunterladen.");
                 ConsoleHome.appearance(this).edit().putString(mode,key).apply();sync();note("Animation angewendet.");break;

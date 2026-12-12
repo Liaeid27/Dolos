@@ -48,8 +48,8 @@ public final class SetupGuide extends Activity {
         Button b=new Button(this);b.setText(name);b.setAllCaps(false);b.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);
         android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
         for(int state:new int[]{android.R.attr.state_pressed,android.R.attr.state_focused,0}){
-            GradientDrawable tile=new GradientDrawable();tile.setColor(state==0?0xff212b38:0xff435265);tile.setCornerRadius(dp(9));
-            if(state!=0)tile.setStroke(dp(2),0xfff4eccc);
+            GradientDrawable tile=new GradientDrawable();tile.setColor(state==0?0xff212223:0xff393126);tile.setCornerRadius(dp(3));
+            if(state!=0)tile.setStroke(dp(2),0xffffdaa0);
             states.addState(state==0?new int[]{}:new int[]{state},tile);
         }
         b.setTextColor(0xfffff4df);b.setPadding(dp(15),0,dp(15),0);b.setBackground(states);
@@ -63,11 +63,12 @@ public final class SetupGuide extends Activity {
     private void move(int next){step=next;draw();}
     private void draw(){
         ScrollView sc=new ScrollView(this);sc.setFillViewport(true);
-        sc.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff263344,0xff141d29,0xff0c111a}));
+        sc.setBackgroundColor(ConsoleDock.MATTE);
+        StickNavigation.attach(sc);
         LinearLayout frame=new LinearLayout(this);frame.setGravity(Gravity.CENTER);sc.addView(frame);
         page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(dp(22),dp(12),dp(22),dp(18));
         int width=Math.min(getResources().getDisplayMetrics().widthPixels,dp(580));frame.addView(page,new LinearLayout.LayoutParams(width,-2));
-        setContentView(sc);label("D O L O S      /      "+(step+1)+"  VON  4",13,0xffcad3fb);
+        setContentView(sc);label("D O L O S      /      "+(step+1)+"  VON  4",13,0xffffdaa0);
         label(titles[step],34,0xffeef2f7).setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));
         feedback=label("",16,0xffeef0ff);
         if(step==0){
@@ -79,7 +80,7 @@ public final class SetupGuide extends Activity {
             feedback.setText("Am PC: Dolos-PC → Verbindung öffnen. Sobald „Apollo bereit“ erscheint, lies die Adresse ab.\nHier: Mit demselben Router verbinden. „PC suchen“ wählen oder die Adresse unten eingeben.");
             if(BuildConfig.REMOTE_BUILD)feedback.setText("Tailscale auf PC und Android öffnen und mit demselben Netz verbinden. Am PC in Tailscale die Adresse des Spiel-PCs kopieren.");else button("PC suchen",this::discover);
             label("Manuell verbinden",18,0xfff1e9d8);
-            label(BuildConfig.REMOTE_BUILD?"Gib die Tailscale-IP des PCs (100.x.x.x) oder seinen vollständigen Tailscale-Namen ein.":"Öffne Dolos-PC → Verbindung. Verwende die angezeigte Ethernet- oder WLAN-Adresse (z. B. 192.168.1.10).",15,0xffcad3fb);
+            label(BuildConfig.REMOTE_BUILD?"Gib die Tailscale-IP des PCs (100.x.x.x) oder seinen vollständigen Tailscale-Namen ein.":"Öffne Dolos-PC → Verbindung. Verwende die angezeigte Ethernet- oder WLAN-Adresse (z. B. 192.168.1.10).",15,0xffffdaa0);
             EditText host=field("PC-Adresse",address,17);
             button("PC verbinden",()->{address=host.getText().toString().trim();connect();});
         }else if(step==2){
@@ -108,7 +109,7 @@ public final class SetupGuide extends Activity {
             if(BuildConfig.REMOTE_BUILD){
                 SharedPreferences remote=getSharedPreferences("remote",0);
                 label("PC unterwegs wecken · optional",18,-1);
-                label("Bei PC Control die Tailscale-Adresse des Pi mit Port und /api/wake eingeben. Der Schlüssel bleibt dafür leer.",15,0xffcad3fb);
+                label("Bei PC Control die Tailscale-Adresse des Pi mit Port und /api/wake eingeben. Der Schlüssel bleibt dafür leer.",15,0xffffdaa0);
                 EditText url=field("https://pi.…ts.net:8443/wake",remote.getString("wakeUrl",""),17);
                 EditText token=field("Weckschlüssel · nur für eigenen HTTPS-Dienst",remote.getString("wakeToken",""),129);
                 button(pc==null?"Zur PC-Auswahl":"Konsole öffnen",()->{

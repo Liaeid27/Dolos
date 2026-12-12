@@ -130,3 +130,12 @@ Ab Build 341 weckt Dolos den im Setup ausgewählten PC bereits zu Beginn des Sta
 Nach 30 Sekunden ohne erkanntes Spielbild lässt sich unter **Bildoptionen → Spielfenster auswählen** ein sichtbares Fenster auf dem gekoppelten Windows-PC wählen. Die Zuordnung gilt für den aktuellen Stream. Für ein eigenes Spiel mit vorgeschaltetem Launcher kann der Eintrag in `Eigene-Spiele.json` den absoluten Pfad zum eigentlichen Spielprozess als `window_exe` enthalten. `exe` bleibt der Pfad des Programms, das Apollo startet.
 
 Für die manuelle Fensterauswahl Dolos TV oder Dolos Remote und den PC-Begleiter aktualisieren. Beim Austausch der PC-Dateien die eigene `Eigene-Spiele.json` und `Spielseiten.json` behalten. Die neuen Funktionen stehen beim nächsten Start des PC-Begleiters bereit.
+
+## Build 351: Bedienung auf Android TV
+
+- **Spiele:** Steuerkreuz oder linker Stick wechseln den Fokus. LB/L1 und RB/R1 springen zu Spiele und Store. X öffnet die Aktionen zum gewählten Spiel. Ohne Controller über **Aktionen** am unteren Bildrand (vom Spiel aus mit Unten erreichbar).
+- **Kontrollzentrum:** Start am Gamepad oder Menü auf der Fernbedienung. **Weiterspielen** erscheint nur, wenn sich die erkannte Sitzung fortsetzen lässt. **Konsole schließen** im Energiemenü spielt weiterhin den Abschaltfilm der aktuellen Sitzung.
+- **Spielstart:** Das Spielbild bleibt frei von Einblendungen. A oder OK öffnet das Startmenü. In einem laufenden Stream Start knapp eine Sekunde halten und loslassen oder Zurück/Menü auf der Fernbedienung drücken. Unter **Controller und Eingabe** kann eine andere Menütaste oder **Nur Fernbedienung** gewählt werden. Ein kurzes Antippen wird als normaler Spielbefehl weitergegeben. **Spielfenster wählen** erscheint nur, wenn der PC Fenster meldet.
+- **WLAN und Bluetooth:** Die Dolos-Menüs öffnen weiterhin die Android-Systemeinstellungen. Auf Android TV gibt es für neues Zubehör einen separaten Einstieg zum Koppeln. Dolos schaltet die Funksysteme nicht selbst um.
+
+Die Mythologie-Startfilme sind keine auswählbaren Presets mehr. Steam Deck Repo, Community-Downloads und eigene Filme bleiben erhalten. Ohne verfügbare Themenpakete verwendet Dolos standardmäßig einen kurzen Start und Abschluss mit dem goldenen D.
