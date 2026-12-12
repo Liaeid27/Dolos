@@ -53,6 +53,37 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     private String wakeSession;
     private ConsoleHome home;
     private android.widget.ImageView startupStill;
+    private MedleyCover medleyCover;
+    // The WebView keeps focus while drawing. Consume the matching key-up even when
+    // the cover has faded between key-down and key-up.
+    private final android.util.SparseBooleanArray coverKeys=new android.util.SparseBooleanArray();
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
+        int key=event.getKeyCode();
+        boolean held=coverKeys.get(key);
+        if(held||medleyCover!=null&&coverNavigation(key)){
+            if(event.getAction()==android.view.KeyEvent.ACTION_UP){
+                coverKeys.delete(key);
+                if(held&&medleyCover!=null){
+                    if(key==android.view.KeyEvent.KEYCODE_BACK||key==android.view.KeyEvent.KEYCODE_BUTTON_B)finish();
+                    else if(key==android.view.KeyEvent.KEYCODE_DPAD_CENTER||key==android.view.KeyEvent.KEYCODE_BUTTON_A||
+                            key==android.view.KeyEvent.KEYCODE_ENTER)medleyCover.acknowledge();
+                }
+            }else if(event.getAction()==android.view.KeyEvent.ACTION_DOWN)coverKeys.put(key,true);
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+    private static boolean coverNavigation(int key){
+        return android.view.KeyEvent.isGamepadButton(key)
+            ||key>=android.view.KeyEvent.KEYCODE_DPAD_UP&&key<=android.view.KeyEvent.KEYCODE_DPAD_CENTER
+            ||key==android.view.KeyEvent.KEYCODE_ENTER||key==android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+            ||key==android.view.KeyEvent.KEYCODE_MENU||key==android.view.KeyEvent.KEYCODE_BACK
+            ||key==android.view.KeyEvent.KEYCODE_SPACE||key==android.view.KeyEvent.KEYCODE_TAB;
+    }
+    @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent event){
+        if(medleyCover!=null&&event.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK))return true;
+        return super.dispatchGenericMotionEvent(event);
+    }
     private android.widget.LinearLayout startupProgress;
     private final Runnable pollBar=new Runnable(){public void run(){if(!inForeground||home==null)return;home.console.updateBar();home.postDelayed(this,5000);}};
     private boolean offeredPairing;
@@ -300,6 +331,20 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Medley.Session session = Medley.currentSession();
+        if (savedInstanceState != null && session == null && Medley.available(this, "on")
+                && savedInstanceState.getBoolean("dolos.running", false)) {
+            // A killed task may restore the library directly, bypassing PcView.
+            startActivity(new Intent(this, PcView.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            finish();
+            return;
+        }
+        if (session != null && session.closing) {
+            finishAffinity();
+            Medley.end(session);
+            return;
+        }
         wakeSession=BootWake.session(getIntent());
 
         // Assume we're in the foreground when created to avoid a race
@@ -315,7 +360,13 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
             public void quit() { quitSession(); }
         });
         setContentView(home);
-        if(!BuildConfig.REMOTE_BUILD&&!getIntent().getBooleanExtra("afterGame",false)){
+        boolean startup=!BuildConfig.REMOTE_BUILD&&!getIntent().getBooleanExtra("afterGame",false);
+        if(startup && session != null && session.id.equals(getIntent().getStringExtra(Medley.EXTRA))
+                && Medley.current(this, "dolos_hold") != 0){
+            getWindow().setBackgroundDrawableResource(Medley.current(this,"dolos_hold"));
+            medleyCover=new MedleyCover(home,()->{medleyCover=null;offerController();});
+            home.addView(medleyCover,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        }else if(startup){
             startupStill=new android.widget.ImageView(this);startupStill.setBackgroundColor(android.graphics.Color.BLACK);
             startupStill.setImageResource(R.drawable.dolos_transition);startupStill.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
             home.addView(startupStill,new android.widget.FrameLayout.LayoutParams(-1,-1));startupStill.postDelayed(this::revealLibrary,5500);
@@ -405,11 +456,20 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
         } else launch.run();
     }
 
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("dolos.running", Medley.currentSession() != null);
+    }
+
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);
+        if(intent.getBooleanExtra("afterGame",false)&&medleyCover!=null){
+            medleyCover.dispose();home.removeView(medleyCover);medleyCover=null;
+        }
         if(intent.getBooleanExtra("afterGame",false)&&home!=null)home.console.web.evaluateJavascript("showHome()",null);
     }
     @Override public void onBackPressed(){
+        if(medleyCover!=null){finish();return;}
         if(home!=null && home.console.ready)home.console.web.evaluateJavascript("back()",null);
         else super.onBackPressed();
     }
@@ -466,6 +526,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
 
     @Override
     protected void onDestroy() {
+        if(medleyCover!=null){medleyCover.dispose();medleyCover=null;}
         if(home!=null){home.link.close();home.removeView(home.console.web);home.console.web.destroy();}
         super.onDestroy();
 
@@ -491,7 +552,8 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     @Override
     protected void onResume() {
         super.onResume();
-        if(home!=null){home.console.web.onResume();home.console.applyTheme();home.refresh();}
+        if (home == null) return;
+        home.console.web.onResume();home.console.applyTheme();home.refresh();
 
         // Display a decoder crash notification if we've returned after a crash
         UiHelper.showDecoderCrashDialog(this);
@@ -501,6 +563,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
             if (ambience!=null) { ambience.setLooping(true); setFilmAudio(false);ambience.start(); }
         }
         inForeground = true;
+        if(medleyCover!=null)medleyCover.resumeCover();
         home.removeCallbacks(pollBar);home.post(pollBar);
         startComputerUpdates();
     }
@@ -508,10 +571,12 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     @Override
     protected void onPause() {
         super.onPause();
+        if(medleyCover!=null)medleyCover.pauseCover();
         if(home!=null){home.console.web.evaluateJavascript("if(window.stopMedia)stopMedia()",null);home.console.web.onPause();}
 
         if(ambience!=null){ambience.release();ambience=null;}
         inForeground = false;
+        if (home == null) return;
         home.removeCallbacks(pollBar);
         stopComputerUpdates();
     }

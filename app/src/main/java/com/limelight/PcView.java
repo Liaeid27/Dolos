@@ -130,6 +130,15 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
     private boolean openedHost;
     boolean openingLibraryAfterBoot(){return pendingLibrary!=null&&inForeground;}
+    boolean waitingForSavedHost(){
+        android.content.SharedPreferences console=getSharedPreferences("console",MODE_PRIVATE);
+        return inForeground&&!openedHost&&console.getBoolean("setup",false)
+            &&!console.getString("host","").isEmpty();
+    }
+    boolean medleyHandoff;
+    private Medley.Session bootSession;
+    private boolean launcherRoot;
+    android.widget.FrameLayout outgoingPlate;
     private boolean bootComplete;
     private Runnable pendingLibrary;
     private void autoConnect(ComputerDetails pc) {
@@ -211,6 +220,17 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        launcherRoot = isTaskRoot();
+        bootSession = Medley.open(this);
+        if (bootSession.started && savedInstanceState != null) {
+            medleyHandoff = savedInstanceState.getBoolean("dolos.handoff")
+                    && bootSession.id.equals(savedInstanceState.getString("dolos.session"));
+        }
+        if (bootSession.closing) {
+            finishAffinity();
+            Medley.end(bootSession);
+            return;
+        }
 
         // Assume we're in the foreground when created to avoid a race
         // between binding to CMS and onResume()
@@ -256,6 +276,8 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     }
 
     private void completeOnCreate() {
+        if (completeOnCreateCalled || isFinishing() || isDestroyed()
+                || bootSession != Medley.currentSession()) return;
         completeOnCreateCalled = true;
 
         shortcutHelper = new ShortcutHelper(this);
@@ -269,6 +291,10 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         pcGridAdapter = new PcGridAdapter(this, PreferenceConfiguration.readPreferences(this));
 
         initializeViews();
+        if (bootSession.started) {
+            bootComplete = true;
+            return;
+        }
         BootWake.atFilmStart(this,BootWake.session(getIntent()));
         ConsoleBoot.show(this,()->{
             bootComplete=true;
@@ -323,7 +349,16 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("dolos.session", bootSession.id);
+        state.putBoolean("dolos.handoff", medleyHandoff || !bootComplete && bootSession.started
+                && bootSession.part(this, "dolos_hold") != 0);
+    }
+
+    @Override
     public void onDestroy() {
+        if (isFinishing() && launcherRoot && !isChangingConfigurations()) Medley.end(bootSession);
         super.onDestroy();
 
         if (managerBinder != null) {
@@ -340,6 +375,11 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
         inForeground = true;
         startComputerUpdates();
+        if (bootComplete && pendingLibrary != null && bootSession == Medley.currentSession()) {
+            Runnable next = pendingLibrary;
+            pendingLibrary = null;
+            next.run();
+        }
     }
 
     @Override
@@ -353,6 +393,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     @Override
     protected void onStop() {
         super.onStop();
+        if(outgoingPlate!=null){ConsoleBoot.remove(outgoingPlate);outgoingPlate=null;}
 
         Dialog.closeDialogs();
     }
@@ -632,6 +673,10 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         openedHost=true;
         getSharedPreferences("console",MODE_PRIVATE).edit().putString("host",computer.uuid).apply();
         Intent i = new Intent(this, AppView.class);
+        if (medleyHandoff && bootSession == Medley.currentSession()) {
+            i.putExtra(Medley.EXTRA, bootSession.id);
+            medleyHandoff = false;
+        }
         BootWake.carry(getIntent(),i);
         i.putExtra(AppView.NAME_EXTRA, computer.name);
         i.putExtra(AppView.UUID_EXTRA, computer.uuid);

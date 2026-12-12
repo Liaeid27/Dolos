@@ -26,6 +26,10 @@ Die APKs liegen unter app/build/outputs/apk/nonRoot/debug und app/build/outputs/
 
 Der PC-Begleiter liegt unter Host. Er speichert Kopplungen, Bibliothek und Cover im jeweiligen Windows-Benutzerprofil und in der lokalen Apollo-Konfiguration.
 
+## Startfilme auf Dolos TV
+
+[Auswahl, Abschalten und Einbinden vollständiger Filmpakete](Bootfilme.md)
+
 ## Neue Version veröffentlichen
 
 1. Die Versionscodes beider Varianten erhöhen, Änderungen im Repository einchecken und den geprüften Commit nach GitHub pushen.
