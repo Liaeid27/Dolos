@@ -27,20 +27,22 @@ final class ConsoleHome extends FrameLayout {
     String displayName(AppView.AppObject g) { String name=Catalog.title(g.toString()); return profile!=0 && name.startsWith(prefix(profile))?name.substring(prefix(profile).length()):name; }
     void chooseProfile() {
         String[] options={profileName(0),profileName(1),profileName(2),profileName(3),"Profil umbenennen"};
-        ConsoleDock.show(host,"Wer spielt?",options,i->{
+        Dialog chooser=ConsoleDock.panel(host,"Wer spielt?",null,options,i->{
             if(i==4) {
                 EditText input=new EditText(host); input.setSingleLine(); input.setText(profileName(profile));
-                new AlertDialog.Builder(host).setTitle("Profilname").setView(input).setNegativeButton("Abbrechen",null)
+                AlertDialog rename=new AlertDialog.Builder(host).setTitle("Profilname").setView(input).setNegativeButton("Abbrechen",null)
                     .setPositiveButton("Speichern",(dialog,w)->{
                         String n=input.getText().toString().trim();
                         if(!n.isEmpty()) {profiles().edit().putString("name"+profile,n.substring(0,Math.min(n.length(),20))).apply(); link.prefs().edit().putString("pendingName"+profile,profileName(profile)).apply();if(link.prefs().contains("token"))link.run("profileNames","","");refresh();}
                     }).show();
+                ProfileInput.attach(rename,input);
             } else {
                 profile=i; profiles().edit().putInt("active",i).apply();console.applyTheme(); 
                 
                 refresh();
             }
-        });
+        },-1);
+        ProfileInput.attach(chooser);
     }
     final DataSetObserver observer=new DataSetObserver(){
         public void onChanged(){refresh();}

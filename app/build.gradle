@@ -42,7 +42,7 @@ android {
         targetSdk 34
 
         versionName "12.1"
-        versionCode = 352
+        versionCode = 353
         buildConfigField "boolean", "REMOTE_BUILD", "false"
         buildConfigField "String", "PACK_REVISION", '"public"'
 
