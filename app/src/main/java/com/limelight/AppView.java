@@ -71,6 +71,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
             }else if(event.getAction()==android.view.KeyEvent.ACTION_DOWN)coverKeys.put(key,true);
             return true;
         }
+        if (home!=null && home.console.web.hasFocus() && home.console.handleShortcut(event)) return true;
         return super.dispatchKeyEvent(event);
     }
     private static boolean coverNavigation(int key){
@@ -527,7 +528,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     @Override
     protected void onDestroy() {
         if(medleyCover!=null){medleyCover.dispose();medleyCover=null;}
-        if(home!=null){home.link.close();home.removeView(home.console.web);home.console.web.destroy();}
+        if(home!=null){home.console.dispose();home.link.close();home.removeView(home.console.web);home.console.web.destroy();}
         super.onDestroy();
 
         SpinnerDialog.closeDialogs(this);

@@ -84,10 +84,10 @@ final class ConsoleHome extends FrameLayout {
         profiles().edit().putStringSet(shelfKey(),hidden).putStringSet(shelfKey()+".pins",pinned).apply();
     }
     void power() {
-        String[] entries={"PC wecken","PC herunterfahren und schließen","Konsole schließen","PC in den Energiesparmodus versetzen"};
+        String[] entries={"Konsole schließen","PC herunterfahren und schließen","PC wecken","PC in den Energiesparmodus versetzen"};
         ConsoleDock.show(host,"Energie",entries,i->{
-            if(i==0)((AppView)host).wakeHost();
-            if(i==2)ConsoleBoot.sequence(host,true,host::finishAffinity);
+            if(i==2)((AppView)host).wakeHost();
+            if(i==0)ConsoleBoot.sequence(host,true,host::finishAffinity);
             if(i==1||i==3)ConsoleDock.show(host,i==1?"PC herunterfahren?":"PC in den Energiesparmodus versetzen?",
                 new String[]{"Abbrechen",i==1?"Herunterfahren":"Energiesparmodus"},choice->{
                     if(choice==1){if(!link.prefs().contains("token"))link.pair();else link.run(i==1?"power":"sleep","","");}
@@ -99,22 +99,9 @@ final class ConsoleHome extends FrameLayout {
         return context.getSharedPreferences(slot==0?"studio":"appearance."+slot,0);
     }
     static final class Horizon extends View {
-        final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG); int tint=340;
-        Horizon(Context c){super(c);}
-        protected void onDraw(Canvas c){
-            int w=getWidth(),h=getHeight(); if(w==0||h==0)return;
-            int color=Color.HSVToColor(new float[]{202+((tint % 52 + 52) % 52),.61f,.36f});
-            p.setShader(new LinearGradient(0,0,w,h,new int[]{0xff101728,color,0xff090e19},null,Shader.TileMode.CLAMP));
-            c.drawRect(0,0,w,h,p); p.setShader(null);
-            for(int i=0;i<56;i++){
-                float k=i/55f+(float)Math.sin(android.os.SystemClock.uptimeMillis()/2400.0+i*.02)*.07f;
-                Path path=new Path(); path.moveTo(-w*.1f,h*(.78f+k*.08f));
-                path.cubicTo(w*.32f,h*(.28f+k*.23f),w*.53f,h*(1.35f-k*.34f),w*1.1f,h*(.20f+k*.30f));
-                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.3f);
-                p.setColor(Color.argb(12+(int)(22*Math.sin(k*Math.PI)),145,189,247)); c.drawPath(path,p);
-            }
-            p.setStyle(Paint.Style.FILL); 
+        Horizon(Context context) {
+            super(context);
+            setBackgroundColor(0xff0c1420);
         }
     }
 }
-

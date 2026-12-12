@@ -48,7 +48,19 @@ final class Medley {
     }
 
     static String choice(Context c, String mode) {
-        return ConsoleHome.appearance(c).getString(mode, available(c, mode) ? KEY : "dolos");
+        SharedPreferences owner = ConsoleHome.appearance(c);
+        migrate(owner);
+        return owner.getString(mode, available(c, mode) ? KEY : "dolos");
+    }
+
+    // Clear only explicit retired IDs. The internal compatibility movie still exists.
+    private static void migrate(SharedPreferences owner) {
+        for (String slot : new String[]{"on", "off"}) {
+            String key = owner.getString(slot, "");
+            if (key.matches("dolos|galerie|helm|portikus|signet|stich|maske")) {
+                owner.edit().remove(slot).apply();
+            }
+        }
     }
 
     // Ages count intervening starts. Negative means unseen. Avoid a global timestamp

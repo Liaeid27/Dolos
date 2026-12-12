@@ -1,6 +1,10 @@
 "use strict";
+// Some TV WebViews understand ES2020 but predate Element.replaceChildren.
+if(!Element.prototype.replaceChildren)Element.prototype.replaceChildren=function(...nodes){
+ this.textContent="";this.append(...nodes)
+};
 const $=s=>document.querySelector(s);
-const icons={search:'<circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>',settings:'<path d="m9 3 1-2h4l1 2 3 2 2 .2 2 3.5-1.2 1.8v3l1.2 1.8-2 3.5-2 .2-3 2-1 2h-4l-1-2-3-2-2-.2-2-3.5 1.2-1.8v-3L2 8.7l2-3.5 2-.2Z"/><circle cx="12" cy="12" r="3.5"/>',bag:'<path d="M5 8.5h14l1.2 13H3.8z"/><path d="M8.5 10V6.1a3.5 3.5 0 0 1 7 0V10"/><path d="m10 16 2-3 2 3z"/>',home:'<path d="m2 11 10-8 10 8M5 10v11h5v-7h4v7h5V10"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 22a8 8 0 0 1 16 0"/>',power:'<path d="M12 2v10M7 5a9 9 0 1 0 10 0"/>',quit:'<rect x="4" y="4" width="16" height="16" rx="3"/>'};
+const icons={play:'<path d="M6 3l14 9-14 9z"/>',download:'<path d="M12 2v13m-6-6 6 6 6-6M3 16v5h18v-5"/>',search:'<circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>',settings:'<path d="m9 3 1-2h4l1 2 3 2 2 .2 2 3.5-1.2 1.8v3l1.2 1.8-2 3.5-2 .2-3 2-1 2h-4l-1-2-3-2-2-.2-2-3.5 1.2-1.8v-3L2 8.7l2-3.5 2-.2Z"/><circle cx="12" cy="12" r="3.5"/>',bag:'<path d="M5 8.5h14l1.2 13H3.8z"/><path d="M8.5 10V6.1a3.5 3.5 0 0 1 7 0V10"/><path d="m10 16 2-3 2 3z"/>',home:'<path d="m2 11 10-8 10 8M5 10v11h5v-7h4v7h5V10"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 22a8 8 0 0 1 16 0"/>',power:'<path d="M12 2v10M7 5a9 9 0 1 0 10 0"/>',quit:'<rect x="4" y="4" width="16" height="16" rx="3"/>'};
 function svg(id){return '<svg aria-hidden="true" viewBox="0 0 24 24">'+icons[id]+'</svg>'}
 document.querySelectorAll("[data-icon]").forEach(b=>b.innerHTML=svg(b.dataset.icon));
 let familyLink=null,items=[],page="home",selection="",product=null,filter=0,username="",sound=true,initialized=false;
@@ -155,24 +159,45 @@ function art(box,g,skipAtlas=false){
  im.onerror=()=>{if(urls.length){im.src=urls.shift();return}im.remove();classifyCover(g,null)};
  im.src=urls.shift();box.prepend(im);
 }
+let wallTimer;
 function background(g){
  document.body.classList.toggle("gta-preview",g?.name==="Grand Theft Auto VI");
- if(window.remoteWall){remoteWall(g);return;}
- const key=g?.id||"";if(key===lastWall)return;lastWall=key;const token=++wallToken,walls=document.querySelectorAll(".wall");
- if(!g||(!g.art&&!g.hero&&!g.steamId)){walls.forEach(w=>w.classList.remove("lit"));document.body.classList.remove("art");return}
- const im=new Image();im.onload=()=>{if(token!==wallToken)return;const next=1-wallIndex;walls[next].style.backgroundImage='url("'+im.src+'")';walls[next].classList.add("lit");walls[wallIndex].classList.remove("lit");wallIndex=next;document.body.classList.add("art")};
- im.onerror=()=>{if(token!==wallToken)return;if(g.art&&im.src!==new URL(g.art,location.href).href){im.src=g.art}else{walls.forEach(w=>w.classList.remove("lit"));document.body.classList.remove("art")}};
- im.src=pcArt(g,"hero")||g.hero||(/^\d{1,10}$/.test(g.steamId||"")?"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/"+g.steamId+"/library_hero.jpg":g.art)
+ if(window.remoteWall){remoteWall(g);return}
+ const key=g?.id||"";
+ if(key===lastWall)return;
+ lastWall=key;
+ clearTimeout(wallTimer);
+ const token=++wallToken,walls=document.querySelectorAll(".wall");
+ function clear(){walls.forEach(w=>w.classList.remove("lit"));document.body.classList.remove("art")}
+ if(!key){clear();return}
+ const steamHero=/^\d{1,10}$/.test(g.steamId||"")?"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/"+g.steamId+"/library_hero.jpg":"";
+ const urls=[...new Set([pcArt(g,"hero"),g.hero,steamHero,pcArt(g,"cover"),g.art].filter(Boolean))];
+ function next(){
+   if(token!==wallToken)return;
+   if(!urls.length){clear();return}
+   const im=new Image();
+   im.onerror=next;
+   im.onload=()=>{
+     if(token!==wallToken)return;
+     const n=1-wallIndex;
+     walls[n].style.backgroundImage="url("+JSON.stringify(im.src)+")";
+     walls[n].classList.add("lit");walls[wallIndex].classList.remove("lit");
+     wallIndex=n;document.body.classList.add("art")
+   };
+   im.src=urls.shift()
+ }
+ // Held D-pad presses should not load every intervening hero image.
+ wallTimer=setTimeout(next,page==="home"?125:0)
 }
-function screen(next){if(next!=="home")$("#hint").textContent="✕　Auswählen";stopMedia();if(next!=="store")toggleOrder(false,false);page=next;document.body.dataset.page=page;for(const s of ["home","store","product","manage"])$("#"+s).hidden=s!==page;
+function screen(next){stopMedia();if(next!=="store")toggleOrder(false,false);page=next;document.body.dataset.page=page;for(const s of ["home","store","product","manage"])$("#"+s).hidden=s!==page;
  $("#games").classList.toggle("active",page==="home");$("#shop").classList.toggle("active",page!=="home");$("#center").hidden=true}
 function animate(el){el.classList.remove("enter");void el.offsetWidth;el.classList.add("enter")}
-function current(){return items.find(g=>g.id===selection && g.pinned)||storeTile}
+function current(){return items.find(g=>g.id===selection && (g.pinned||g.running))||storeTile}
 let homeDetails={};
 function setHomeDetails(settings){homeDetails=settings;refreshHomeDetails()}
 function refreshHomeDetails(){
  const g=current(),fields=[];
- if(g.id&&homeDetails.status)fields.push(g.running?"Sitzung läuft":download(g)?"Zum Download":g.state==="installed"?"Installiert":"Eigenes Spiel");
+ if(g.id&&homeDetails.status)fields.push(g.transfer?"Download":g.running?"Sitzung läuft":download(g)?"Zum Download":g.state==="installed"?"Installiert":"Eigenes Spiel");
  if(g.id&&homeDetails.recent&&g.lastPlayed)fields.push("Zuletzt gespielt "+new Date(g.lastPlayed).toLocaleDateString("de-DE"));
  $("#hub p").textContent=fields.join("  ·  ");$("#hub p").hidden=!fields.length;
  if(typeof renderSaveInfo==="function")renderSaveInfo();
@@ -183,20 +208,29 @@ function selectGame(g,button){
  if(!renderingShelf&&shelfScope){rememberedTile=null;try{localStorage.setItem("dolos.shelf."+shelfScope,shelfIdentity(g))}catch(e){}}
 
  if(changed||!button?.classList.contains("current"))scheduleTrailer(g);
- $("#hint").textContent=g.id?"✕　Starten　　☰　Optionen":"✕　Auswählen";
  const old=$("#rail .current");if(old!==button){old?.classList.remove("current");button?.classList.add("current")}
  background(g.id?g:null);$("#gameLogo").hidden=true;$("#hub .brand").hidden=true;
  $("#hub h1").textContent=g.name;$("#hub h1").hidden=false;
  refreshHomeDetails();
 }
+function revealTile(tile){
+ const rail=tile.parentElement,vertical=document.body.classList.contains("enhanced")&&innerWidth>=innerHeight;
+ const bb=tile.getBoundingClientRect(),r=rail.getBoundingClientRect();
+ const inset=vertical?Math.max(8,innerHeight*.019):innerWidth*.055;
+ // A held D-pad must not stack smooth scroll animations or clip the highlight.
+ const start=(vertical?bb.top-r.top:bb.left-r.left)-inset;
+ const end=(vertical?bb.bottom-r.bottom:bb.right-r.right)+inset;
+ const delta=start<0?start:end>0?end:0;
+ if(Math.abs(delta)>1){if(vertical)rail.scrollTop+=delta;else rail.scrollLeft+=delta}
+}
 function showHome(){
  renderingShelf=true;screen("home");const rail=$("#rail");rail.replaceChildren();let focus;
- for(const g of [storeTile,...items.filter(x=>x.pinned)]){
+ for(const g of [storeTile,...items.filter(x=>x.pinned||x.running)]){
    const b=document.createElement("button");b.className="tile";b.setAttribute("aria-label",g.name);
    if(g.id)art(b,g);else{b.classList.add("bag");b.innerHTML=svg("bag")}
    b.dataset.id=g.id;b.oncontextmenu=e=>{e.preventDefault();if(g.id)openGameOptions(items.find(i=>i.id===g.id)||g)};b.onfocus=()=>selectGame(g,b);b.onclick=()=>{selectGame(g,b);playCurrent()};rail.append(b);if(String(g.id)===String(selection))focus=b
  }
- focus=focus||rail.firstChild;focus.focus({preventScroll:true});if(focus!==rail.firstChild)focus.scrollIntoView({block:"nearest",inline:"nearest"});else{rail.scrollLeft=0;rail.scrollTop=0;}if(!focus.classList.contains("current"))selectGame(current(),focus);renderingShelf=false
+ focus=focus||rail.firstChild;focus.focus({preventScroll:true});if(focus!==rail.firstChild)revealTile(focus);else{rail.scrollLeft=0;rail.scrollTop=0;}if(!focus.classList.contains("current"))selectGame(current(),focus);renderingShelf=false
 }
 function download(g){return ["cached","owned","family"].includes(g.state)}
 function transferLabel(g){const x=g.transfer;if(!x)return "";return x.total?Math.min(99,Math.floor(100*x.done/x.total))+" %":"Wartet"}
@@ -208,19 +242,22 @@ function refreshStoreCards(){
    const label=card.querySelector("strong");if(label){const text=g.name+(g.transfer?" · "+transferLabel(g):"");if(text!==label.textContent)label.textContent=text}
  }
 }
+function gameAction(g){
+ return g.transfer?"Downloads":download(g)?"Installieren":g.running?"Fortsetzen":"Spielen"
+}
 function playGame(g){
  if(g.transfer){manage("Downloads");return}
  if(download(g)){selectInstallDrive(g)}else native("play",g.id)
 }
 function selectInstallDrive(g){
  stopMedia();optionFocus=document.activeElement;
- const box=$(".gameSheet");box.replaceChildren();const h=document.createElement("h2");h.textContent="Installationsort";box.append(h);
+ const box=$(".gameSheet");box.replaceChildren();const h=document.createElement("h2");h.textContent="Installationsort";h.dataset.gameId=g.id;box.append(h);
  const disks=(controlData.disks||[]).filter(d=>d.drive);
  const required=(controlData.catalog||[]).find(row=>row.id===g.steamId)?.required||0;
  for(const disk of disks){const full=required>disk.free;const b=button(box,disk.drive+"　"+bytes(disk.free)+" frei"+(full?" · Zu wenig Speicher":""),()=>{closeOptions();manage("Downloads");native("install",g.id+"?drive="+encodeURIComponent(disk.drive))});b.disabled=full}
  if(required){const p=document.createElement("p");p.textContent="Benötigt mindestens "+bytes(required);box.append(p)}
  if(!disks.length){const note=document.createElement("p");note.textContent="Dolos-PC aktualisieren und die PC-Verbindung prüfen.";box.append(note);button(box,"Verbindung prüfen",()=>{closeOptions();manage("Verbindung")})}
- button(box,"Abbrechen",closeOptions);$("#gameOptions").hidden=false;box.querySelector("button").focus()
+ button(box,"Abbrechen",closeOptions);$("#gameOptions").hidden=false;box.querySelector("button:not(:disabled)").focus()
 }
 function playCurrent(){const g=current();if(g.id)playGame(g);else showStore()}
 const orderNames=["Name A–Z","Name Z–A","Installierte zuerst","Hinzugefügte zuerst","Zuletzt gespielt"];
@@ -247,44 +284,112 @@ $("#order").onclick=()=>toggleOrder($("#orderPanel").hidden);
 function shoulder(key){
  if(window.closeTvKeyboard?.())return;
  if(!$("#cinema").hidden||!$("#gameOptions").hidden||!$("#center").hidden){back();return}
+ if(!$("#orderPanel").hidden){toggleOrder(false);return}
  if(key==="home"){showHome();return}if(key==="store"){showStore();return}
  if(page==="store"){filter=(filter+(key==="next"?1:-1)+filters.length)%filters.length;showStore()}else if(key==="next")showStore();else showHome();
 }
-function showStore(focusId){if(page!=="store")native("status");
+const storeFocus=new Map();
+function showStore(focusId){
+ if(focusId===undefined)focusId=storeFocus.get(filter);
+ if(page!=="store")native("status");
  screen("store");background(null);const q=$("#search").value.trim().toLocaleLowerCase();
  const list=items.filter(g=>g.name.toLocaleLowerCase().includes(q)&&[true,g.state==="installed",download(g),["host","shortcut"].includes(g.state),g.pinned][filter]).sort(rankGames);
  document.querySelectorAll("#filters button").forEach((b,i)=>b.classList.toggle("active",i===filter));
  const grid=$(".grid");grid.replaceChildren();resetPosterObserver();$("#empty").hidden=!!list.length;
- for(const g of list){const b=document.createElement("button");b.className="card";b.dataset.id=g.id;b.oncontextmenu=e=>{e.preventDefault();openGameOptions(g)};const cover=document.createElement("span");cover.className="art";art(cover,g);
+ for(const g of list){const b=document.createElement("button");b.className="card";b.onfocus=()=>storeFocus.set(filter,g.id);b.dataset.id=g.id;b.oncontextmenu=e=>{e.preventDefault();openGameOptions(g)};const cover=document.createElement("span");cover.className="art";art(cover,g);
  const name=document.createElement("strong");name.textContent=g.name+(g.transfer?" · "+transferLabel(g):"");b.append(cover,name);b.onclick=()=>detail(g);grid.append(b)}
  
  if(focusId!==false){const button=[...grid.children].find(b=>b.dataset.id===focusId)||grid.firstChild||$("#search");button.focus({preventScroll:true});button.scrollIntoView({block:"nearest",inline:"nearest"})}
 }
-function detail(g){product=g;screen("product");background(g);scheduleTrailer(g,"product");loadProduct(g);renderSaveInfo();$(".productInfo h1").textContent=g.name;
- $(".productInfo p").textContent=({installed:"Auf dem PC installiert",cached:"Verfügbarkeit beim Installieren prüfen",owned:"In deiner Bibliothek",family:"Familienbibliothek",shortcut:"Eigenes Spiel",host:"Eigenes Spiel"})[g.state]||"";
- $("#trophies").hidden=!/^\d{1,10}$/.test(g.steamId||"");$("#pin").textContent=g.pinned?"Aus Spielen entfernen":"Zu Spielen hinzufügen";$("#launch").textContent=download(g)?"Installieren":"Spielen";$("#remove").hidden=!g.removable;$("#launch").focus();animate($(".productInfo"))
+function detail(g){if(page!=="product")detailOrigin=page;product=g;screen("product");background(g);scheduleTrailer(g,"product");loadProduct(g);renderSaveInfo();
+ refreshProduct(g);$("#launch").focus();animate($(".productInfo"))
 }
-function closeCenter(){const previous=returnFocus;$("#center").hidden=true;if(previous?.isConnected)previous.focus();resumeAmbient()}
-function controls(){stopMedia();if(!$("#gameOptions").hidden){closeOptions();return}if(!$("#center").hidden){closeCenter();return}returnFocus=document.activeElement;const list=$("#switcher");list.replaceChildren();
- for(const g of items.filter(g=>g.pinned).slice(0,4)){
-   const b=button(list,g.name,()=>{closeCenter();selection=g.id;showHome()});const im=new Image();im.alt="";im.src=g.art;b.prepend(im)
+function refreshProduct(g){
+ $(".productInfo h1").textContent=g.name;
+ $(".productInfo p").textContent=g.transfer?"Download · "+transferLabel(g):({installed:"Auf dem PC installiert",cached:"Verfügbarkeit beim Installieren prüfen",owned:"In deiner Bibliothek",family:"Familienbibliothek",shortcut:"Eigenes Spiel",host:"Eigenes Spiel"})[g.state]||"";
+ $("#trophies").hidden=!/^\d{1,10}$/.test(g.steamId||"");$("#pin").textContent=g.pinned?"Aus Spielen entfernen":"Zu Spielen hinzufügen";$("#launch").textContent=gameAction(g);
+ const remove=$("#remove"),wasFocused=document.activeElement===remove;
+ remove.hidden=!g.removable;
+ if(wasFocused&&remove.hidden)$("#launch").focus()
+}
+let hasStream=false,dirtyShelf=false,detailOrigin="store",actionOrigin=null;
+function restoreSelection(previous){
+ if(dirtyShelf){
+   dirtyShelf=false;
+   if(page==="home")showHome();
+   if(page==="store")showStore(previous?.dataset.id);
+   if(page==="product"&&!items.some(g=>g.id===product?.id)){
+     if(detailOrigin==="home")showHome();else showStore();
+   }
  }
- $("#center").hidden=false;$("#dock button").focus()}
-function back(){if(window.closeTvKeyboard?.())return;if(!$("#cinema").hidden){closeCinema();return}if(!$("#gameOptions").hidden){closeOptions();return}if(!$("#orderPanel").hidden){toggleOrder(false);return}if(!$("#center").hidden)closeCenter();else if(page==="product")showStore(product.id);else if(page==="store"||page==="manage")showHome();else controls()}
+ if(previous?.isConnected&&previous.offsetWidth)previous.focus();
+ else if(page==="manage")$("#manager button:not(:disabled)")?.focus();
+ else if(page==="product"&&!document.activeElement?.offsetWidth)$("#launch").focus();
+ resumeAmbient()
+}
+function closeCenter(){
+ $("#center").hidden=true;
+ restoreSelection(returnFocus)
+}
+function updateDock(){
+ const live=items.find(g=>g.running&&!download(g)&&!g.transfer);
+ $("#switcher").textContent=[username,live?.name].filter(Boolean).join(" · ");
+ const rows=$("#dock").children;
+ const active=document.activeElement,wasInside=$("#dock").contains(active);
+ for(const b of rows){
+   switch(b.dataset.action){
+     case "play": b.hidden=!live; break;
+     case "home": b.hidden=page==="home";break;
+     case "bag": b.hidden=page==="store";break;
+     case "quit": b.hidden=!live&&!hasStream;break;
+   }
+ }
+ if(!wasInside||active.hidden)$("#dock button:not([hidden])")?.focus()
+}
+function controls(){
+ if(window.closeTvKeyboard?.()||!$("#cinema").hidden)return;
+ if(!$("#gameOptions").hidden){closeOptions();return}
+ if(!$("#center").hidden){closeCenter();return}
+ if(!$("#orderPanel").hidden)toggleOrder(false);
+ stopMedia();returnFocus=document.activeElement;
+ $("#center").hidden=false;updateDock()
+}
+function back(){
+ if(window.closeTvKeyboard?.())return;
+ if(!$("#cinema").hidden){closeCinema();return}
+ if(!$("#gameOptions").hidden){closeOptions();return}
+ if(!$("#orderPanel").hidden){toggleOrder(false);return}
+ if(!$("#center").hidden){closeCenter();return}
+ if(document.activeElement.closest("footer")&&actionOrigin?.isConnected){actionOrigin.focus();return}
+ if(page==="product"&&detailOrigin!=="home")showStore(product.id);
+ else if(page!=="home")showHome();
+ else controls()
+}
 function button(parent,name,callback,icon){const b=document.createElement("button");if(icon)b.innerHTML=svg(icon);b.append(document.createTextNode(name));b.onclick=callback;parent.append(b);return b}
 filters.forEach((f,i)=>button($("#filters"),f,()=>{filter=i;showStore(false)}));
-for(const [label,icon,run] of [["Startseite","home",showHome],["Store","bag",showStore],["Profil","user",()=>native("profile")],["Downloads","bag",()=>manage("Downloads")],["Einstellungen","settings",()=>native("studio","appearance")],["Sitzung beenden","quit",()=>native("quit")],["Energie","power",()=>native("power")]])button($("#dock"),label,()=>{closeCenter();run()},icon);
+for(const [label,icon,run] of [
+ ["Weiterspielen","play",()=>{const live=items.find(g=>g.running&&!download(g)&&!g.transfer);if(live)playGame(live)}],
+ ["Spiele","home",showHome],["Store","bag",()=>showStore()],
+ ["Downloads","download",()=>manage("Downloads")],["Profil","user",()=>native("profile")],
+ ["Einstellungen","settings",()=>native("studio","appearance")],
+ ["Sitzung beenden","quit",()=>native("quit")],["Energie","power",()=>native("power")]
+]){
+ const b=button($("#dock"),label,()=>{closeCenter();run()},icon);
+ b.dataset.action=icon;
+}
 $("#games").onclick=showHome;$("#shop").onclick=()=>showStore();
 $("#searchBtn").onclick=()=>{showStore(false);$("#search").focus()};$("#search").oninput=()=>showStore(false);
 $("#settings").onclick=()=>native("studio","appearance");$("#profile").onclick=()=>native("profile");
 $("#trophies").onclick=()=>{trophyData=null;manage("Trophäen");native("trophies",product.id)};
 $("#launch").onclick=()=>playGame(product);$("#remove").onclick=()=>{const g=product;manage("Downloads");native("remove",g.id)};
 $("#pin").onclick=()=>{product.pinned=!product.pinned;if(product.pinned)selection=product.id;native(product.pinned?"pin":"unpin",product.id);detail(product)};
-window.loadCatalog=(rows,profile,enableSound,scope="",slotKey=profile)=>{
+window.loadCatalog=(rows,profile,enableSound,scope="",slotKey=profile,stream=false)=>{
+ hasStream=stream;
  saveScope=scope;
  const changed=slotKey!==shelfScope;
  if(changed){
-  shelfScope=slotKey;selection="";rememberedTile=null;
+  storeFocus.clear();shelfScope=slotKey;selection="";rememberedTile=null;
+  $("#gameOptions").hidden=true;$("#cinema").hidden=true;dirtyShelf=false;
   try{rememberedTile=localStorage.getItem("dolos.shelf."+slotKey)}catch(e){}
  }
  username=profile;sound=enableSound;$("#profile b").textContent=(profile||"D").slice(0,1).toUpperCase();$("#profile").setAttribute("aria-label","Profil: "+profile);
@@ -292,17 +397,79 @@ window.loadCatalog=(rows,profile,enableSound,scope="",slotKey=profile)=>{
 
  for(const g of rows){const cover=typeof controlData!=="undefined"?controlData.covers?.[g.steamId||g.name]:undefined;if(typeof cover==="boolean")g.hasCover=cover}
  const priorGame=items.find(x=>x.id===selection);
+ const sheetId=!$("#gameOptions").hidden&&$(".gameSheet h2")?.dataset.gameId;
+ const sheetGame=sheetId&&items.find(x=>x.id===sheetId);
  items=rows.filter(g=>!(g.state==="host"&&["Steam Big Picture","Desktop","Virtual Display"].includes(g.name)));
- if(!changed&&priorGame?.steamId&&!items.some(x=>x.id===selection&&x.pinned))selection=items.find(x=>x.pinned&&x.steamId===priorGame.steamId)?.id||"";
+ if(!changed&&priorGame?.steamId&&!items.some(x=>x.id===selection&&(x.pinned||x.running)))selection=items.find(x=>(x.pinned||x.running)&&x.steamId===priorGame.steamId)?.id||"";
  if(rememberedTile){const saved=items.find(x=>x.pinned&&shelfIdentity(x)===rememberedTile);if(saved){selection=saved.id;rememberedTile=null}}
- const shelf=[storeTile,...items.filter(g=>g.pinned)];
+ if(!initialized||changed||(!selection&&$("#rail").children.length<=1)){
+   selection=items.find(g=>g.running&&!download(g)&&!g.transfer)?.id||selection||
+     (rememberedTile===null?items.find(g=>g.pinned)?.id:"")||"";
+   if(selection)rememberedTile=null
+ }
+ const freshSheet=sheetId&&items.find(x=>x.id===sheetId);
+ const sameActions=sheetGame&&freshSheet&&gameAction(sheetGame)===gameAction(freshSheet)
+   &&!!sheetGame.removable===!!freshSheet.removable&&!!sheetGame.pinned===!!freshSheet.pinned;
+ // Keep pending metadata, fullscreen media and button callbacks attached to
+ // the same game object when a background catalog update replaces its row.
+ if(!changed&&(page==="product"||sheetGame)){
+   const active=page==="product"?product:sheetGame;
+   const index=items.findIndex(row=>row.id===active?.id);
+   if(index>=0){
+     const latest=items[index];
+     if(latest!==active){
+       for(const key of Object.keys(active))if(!(key in latest))delete active[key];
+       items[index]=Object.assign(active,latest)
+     }
+     if(page==="product")refreshProduct(active)
+   }
+ }
+ if(!changed&&!$("#center").hidden){dirtyShelf=true;updateDock();return}
+ if(!changed&&!$("#gameOptions").hidden){
+   if(!sheetId||sameActions){dirtyShelf=true;return}
+   // Do not dispatch a stale action after a download, removal or unpin.
+   $("#gameOptions").hidden=true;dirtyShelf=false;
+   if(optionFocus?.isConnected&&optionFocus.offsetWidth)optionFocus.focus();
+   else if(page==="product")$("#launch").focus()
+ }
+ const shelf=[storeTile,...items.filter(g=>g.pinned||g.running)];
  const tiles=[...$("#rail").children];
  if(initialized&&!changed&&page==="home"&&shelf.length===tiles.length&&shelf.every((g,i)=>g.id===tiles[i].dataset.id&&g.name===tiles[i].getAttribute("aria-label"))){
-    refreshHomeDetails();return;
+    refreshHomeDetails();updateHints();return;
  }
- if(!initialized||changed||page==="home"){initialized=true;showHome()}
- else if(page==="store")showStore(document.activeElement?.dataset.id);else if(page==="product"){const game=items.find(x=>x.id===product?.id);game?detail(game):showStore()}
+ if(!initialized||changed||page==="home"){
+   const headerButton=initialized&&!changed&&document.activeElement.closest("header button");
+   initialized=true;showHome();
+   if(headerButton&&headerButton.offsetWidth)headerButton.focus({preventScroll:true})
+ }
+ else if(page==="store")showStore(document.activeElement.closest(".card")?.dataset.id||(document.activeElement.closest("header,#store,footer")?false:undefined));
+ else if(page==="product"){
+   if(items.some(g=>g.id===product?.id))renderSaveInfo();
+   else{
+     $("#cinema").hidden=true;
+     if(detailOrigin==="home")showHome();else showStore()
+   }
+ }
 };
+// Secondary footer controls must never block library or profile initialization.
+// A cached document from before this footer existed is still navigable.
+const actionKey=$("#actionsKey"),quickKey=$("#quick");
+if(quickKey)quickKey.onclick=controls;
+if(actionKey)actionKey.onclick=()=>{
+ if(actionOrigin?.isConnected){actionOrigin.focus();gameOptionsForFocus()}
+};
+function updateHints(){
+ const el=document.activeElement;
+ if(!el||el.closest("#center,#gameOptions,.dolosKeys,#cinema"))return;
+ const game=items.find(g=>g.id===el.dataset.id);
+ if(!el.closest("footer")){
+   actionOrigin=game||page==="product"?el:null;
+   if(actionKey)actionKey.hidden=!actionOrigin||!$("#center").hidden||!$("#gameOptions").hidden
+ }
+ const label=page==="home"&&game?gameAction(game):"Auswählen";
+ const hint=$("#hint");if(hint)hint.textContent="A / OK　"+label
+}
+document.addEventListener("focusin",updateHints);
 document.addEventListener("click",()=>tone(true));document.addEventListener("focusin",()=>tone());
 document.addEventListener("keydown",e=>{
  if(e.key==="Backspace"&&e.target===$("#search"))return;
@@ -310,6 +477,21 @@ document.addEventListener("keydown",e=>{
  if(e.key==="ContextMenu"){e.preventDefault();gameOptionsForFocus();return}
  const dir={ArrowRight:[1,0],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowUp:[0,-1]}[e.key];if(!dir||e.target===$("#search")&&dir[0])return;
  const active=document.activeElement;
+ if(!$("#center").hidden||!$("#gameOptions").hidden){
+   e.preventDefault();
+   const list=[...document.querySelectorAll(!$("#center").hidden?"#dock button":".gameSheet button")].filter(b=>b.offsetWidth&&!b.disabled);
+   list[list.indexOf(active)+dir[1]]?.focus();return
+ }
+ if(active.closest("footer")){
+   e.preventDefault();
+   if(dir[1]<0){
+     const fallback=page==="store"?$(".grid button")||$("#search"):page==="product"?$("#launch"):page==="manage"?$("#manager button"):$("#rail .current");
+     (actionOrigin?.isConnected&&actionOrigin.offsetWidth?actionOrigin:fallback||$("#games")).focus()
+   }
+   else if(dir[0]>0)quickKey?.focus();
+   else if(dir[0]<0&&actionKey&&!actionKey.hidden)actionKey.focus();
+   return
+ }
  if(page==="home"&&$("#center").hidden&&$("#gameOptions").hidden){
   const buttons=[...document.querySelectorAll("header button")].filter(b=>b.offsetWidth);
   const idx=buttons.indexOf(active);
@@ -332,13 +514,22 @@ document.addEventListener("keydown",e=>{
  if(page==="home"&&active.parentElement===$("#rail")&&$("#gameOptions").hidden&&$("#center").hidden){
     const vertical=document.body.classList.contains("enhanced")&&innerWidth>=innerHeight;
     const step=vertical?dir[1]:dir[0];
-    if(step){e.preventDefault();const next=step>0?active.nextElementSibling:active.previousElementSibling;if(next){e.preventDefault();next.focus({preventScroll:true});const rail=next.parentElement,r=rail.getBoundingClientRect(),n=next.getBoundingClientRect(),margin=10;
-       const delta=vertical?(n.bottom>r.bottom-margin?n.bottom-r.bottom+margin:Math.min(0,n.top-r.top-margin)):(n.right>r.right-margin?n.right-r.right+margin:Math.min(0,n.left-r.left-margin));
-       if(delta)rail.scrollBy({left:vertical?0:delta,top:vertical?delta:0,behavior:"smooth"});}return}
+    if(step){
+       e.preventDefault();
+       const next=step>0?active.nextElementSibling:active.previousElementSibling;
+       if(next){next.focus({preventScroll:true});revealTile(next)}
+       return
+    }
+    if(innerWidth>=innerHeight&&(vertical?dir[0]>0:dir[1]>0)){
+       const target=actionKey?.offsetWidth?actionKey:quickKey;
+       if(target?.offsetWidth){e.preventDefault();target.focus();return}
+    }
  }
  if(page==="store"&&active.classList.contains("card")&&$("#gameOptions").hidden&&$("#orderPanel").hidden){
    const grid=active.parentElement,columns=getComputedStyle(grid).gridTemplateColumns.split(" ").length;
    const idx=Array.prototype.indexOf.call(grid.children,active),target=grid.children[idx+dir[0]+dir[1]*columns];
+   if(dir[0]&&(!target||Math.floor(idx/columns)!==Math.floor((idx+dir[0])/columns))){e.preventDefault();return}
+   if(dir[1]>0&&!target&&actionKey?.offsetWidth){e.preventDefault();actionKey.focus();return}
    if(target){e.preventDefault();target.focus({preventScroll:true});target.scrollIntoView({block:"nearest",inline:"nearest"});return}
  }
  const box=active.getBoundingClientRect();let best,score=Infinity;
@@ -348,3 +539,4 @@ document.addEventListener("keydown",e=>{
  if(best){e.preventDefault();best.focus()}
 });
 showHome();
+window.dolosCatalogReady=true;

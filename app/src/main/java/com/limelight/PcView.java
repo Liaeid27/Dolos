@@ -200,6 +200,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
         getWindow().getDecorView().setSystemUiVisibility(5894);
         android.widget.FrameLayout field=findViewById(R.id.connectionField);
+        StickNavigation.attach(field);
         field.addView(new ConsoleHome.Horizon(this),0,new android.widget.FrameLayout.LayoutParams(-1,-1));
         if(pcGridAdapter.getCount()==0)addComputerButton.requestFocus();
 

@@ -221,6 +221,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         launchCurtain=ConsoleBoot.curtain(this,Catalog.title(getIntent().getStringExtra(EXTRA_APP_NAME)==null?"Spiel":getIntent().getStringExtra(EXTRA_APP_NAME)));
 
         ConsoleBoot.gameArt(this,launchCurtain);
+        String gameTitle=getIntent().getStringExtra(EXTRA_APP_NAME);
+        gameStatus=new GameStatus(this,launchCurtain,Catalog.title(gameTitle==null?"Spiel":gameTitle));
+        launchCurtain.setOnClickListener(v->showStreamOptions());
 
         // Read the stream preferences
         prefConfig = PreferenceConfiguration.readPreferences(this);
@@ -787,6 +790,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // We can't guarantee the state of modifiers keys which may have
         // lifted while focus was not on us. Clear the modifier state.
         this.modifierFlags = 0;
+        if(!hasFocus){ streamMenuBinding.reset(); pressedMenuKey=-1; }
 
         // With Android native pointer capture, capture is lost when focus is lost,
         // so it must be requested again when focus is regained.
@@ -1375,8 +1379,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean manualPicture;
     private String screenKey="";
     private final String windowView=java.util.UUID.randomUUID().toString();
-    private static final long WINDOW_PICKER_DELAY_MS=30_000;
-    private boolean windowPickerAvailable,loadingWindows;
+
+    private GameStatus gameStatus;
+    private boolean waitingForGame=true, delayedPicture;
+    private volatile boolean termsAvailable;
+    private int pressedMenuKey=-1;
+    private final StreamMenuBinding streamMenuBinding=new StreamMenuBinding();
+    private Runnable listWindows;
     private volatile String gameSession;
     private volatile boolean managedLaunchReady;
     private volatile boolean closingGame;
@@ -1404,62 +1413,78 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             .put("session",gameSession).put("view",windowView);
     }
 
-    private void chooseGameWindow(String host,String pin,String token,boolean virtual){
-        if(loadingWindows||isFinishing()||closingGame)return;
-        loadingWindows=true;
+    // Only list windows on demand. A late reply cannot replace another menu.
+    private void listGameWindows(String host,String pin,String token,boolean virtual){
+        final android.app.Dialog owner=pictureOptions;
+        final String session=gameSession;
+        if(owner==null || screenKey.isEmpty() || closingGame || stopCurtainMonitor)return;
         new Thread(()->{
             try{
                 org.json.JSONArray rows=ControlLink.request(host,"/screen/"+screenKey,
-                    windowRequest("windows",virtual),pin,token).getJSONArray("windows");
-                String[] names=new String[rows.length()];
-                String[] ids=new String[rows.length()];
+                        windowRequest("windows",virtual),pin,token).getJSONArray("windows");
+                java.util.LinkedHashMap<String,String> valid=new java.util.LinkedHashMap<>();
                 for(int i=0;i<rows.length();i++){
-                    names[i]=rows.getJSONObject(i).getString("title");
-                    ids[i]=rows.getJSONObject(i).getString("id");
+                    org.json.JSONObject row=rows.optJSONObject(i);
+                    if(row==null||row.isNull("id")||row.isNull("title"))continue;
+                    String name=row.optString("title").trim(),id=row.optString("id").trim();
+                    if(!name.isEmpty()&&!id.isEmpty())valid.put(id,name);
                 }
+                if(valid.isEmpty())return;
+                String[] names=valid.values().toArray(new String[0]),ids=valid.keySet().toArray(new String[0]);
                 runOnUiThread(()->{
-                    loadingWindows=false;
-                    if(isFinishing()||closingGame||stopCurtainMonitor||!windowPickerAvailable)return;
-                    if(names.length==0){Toast.makeText(this,"Keine sichtbaren Fenster auf dem PC.",Toast.LENGTH_LONG).show();return;}
-                    pictureOptions=new android.app.AlertDialog.Builder(this).setTitle("Spielfenster auswählen")
-                        .setItems(names,(dialog,index)->new Thread(()->{
-                            try{
-                                org.json.JSONObject result=ControlLink.request(host,"/screen/"+screenKey,
-                                    windowRequest("choose-window",virtual).put("window",ids[index]),pin,token);
-                                if(!result.optBoolean("accepted"))throw new java.io.IOException();
-                            }catch(Exception e){runOnUiThread(()->Toast.makeText(this,
-                                "Fenster nicht mehr verfügbar. Bitte erneut auswählen.",Toast.LENGTH_LONG).show());}
-                        },"Dolos-Select-Window").start())
-                        .setNegativeButton("Abbrechen",null).create();
-                    pictureOptions.setOnDismissListener(dialog->pictureOptions=null);
-                    pictureOptions.show();
+                    if(!currentMenu(owner,session))return;
+                    View row=owner.getWindow().getDecorView().findViewWithTag("windowAction");
+                    if(row==null)return;
+                    row.setOnClickListener(v->{
+                        if(!currentMenu(owner,session))return;
+                        owner.dismiss();
+                        android.app.Dialog picker=ConsoleDock.panel(this,"Spielfenster",null,names,index->{
+                            if(!android.text.TextUtils.equals(session,gameSession)||stopCurtainMonitor||closingGame)return;
+                            new Thread(()->{
+                                try{
+                                    org.json.JSONObject result=ControlLink.request(host,"/screen/"+screenKey,
+                                        windowRequest("choose-window",virtual).put("window",ids[index]),pin,token);
+                                    if(!result.optBoolean("accepted"))throw new java.io.IOException();
+                                }catch(Exception e){runOnUiThread(()->{
+                                    if(!isFinishing()&&!stopCurtainMonitor)Toast.makeText(this,
+                                        "Fenster nicht mehr verfügbar. Erneut auswählen.",Toast.LENGTH_LONG).show();
+                                });}
+                            },"Dolos-Select-Window").start();
+                        },-1);
+                        trackMenu(picker);
+                        picker.setOnCancelListener(d->{
+                            if(pictureOptions==picker)pictureOptions=null;
+                            showStreamOptions(true);
+                        });
+                    });
+                    row.setVisibility(View.VISIBLE);
+                    if(restoreWindowFocus&&owner.getCurrentFocus()==owner.getWindow().getDecorView().findViewWithTag("firstAction"))row.requestFocus();
                 });
-            }catch(Exception e){runOnUiThread(()->{
-                loadingWindows=false;
-                if(!isFinishing())Toast.makeText(this,"Fensterliste nicht verfügbar. Dolos-PC prüfen.",Toast.LENGTH_LONG).show();
-            });}
+            }catch(Exception unavailable){ /* Unsupported hosts keep the shorter menu. */ }
         },"Dolos-List-Windows").start();
     }
+
+    private boolean currentMenu(android.app.Dialog dialog,String session){
+        return dialog==pictureOptions && dialog.isShowing() && !isFinishing() && !closingGame &&
+                !stopCurtainMonitor && android.text.TextUtils.equals(session,gameSession);
+    }
+
+    private void trackMenu(android.app.Dialog dialog){
+        pictureOptions=dialog;
+        dialog.setOnDismissListener(d->{
+            if(pictureOptions==dialog)pictureOptions=null;
+        });
+    }
+
     private void setGamePictureVisible(boolean visible) {
+        waitingForGame=!visible;
+        gameStatus.waiting(!visible);
         // Leave the decoder surface in place during window transitions.
         if(!visible){
             launchCurtain.animate().cancel();launchCurtain.setAlpha(1f);launchCurtain.setVisibility(View.VISIBLE);
         }else if(launchCurtain.getVisibility()==View.VISIBLE){
             launchCurtain.animate().alpha(0f).setDuration(180).withEndAction(()->launchCurtain.setVisibility(View.GONE)).start();
         }
-    }
-    private void showPictureOptions(String host,String pin,String token,boolean virtual){
-        if(isFinishing()||checkingTerms||pictureOptions!=null)return;
-        final boolean canChoose=windowPickerAvailable;
-        pictureOptions=ConsoleDock.panel(this,"Spielbild prüfen",null,
-            canChoose?new String[]{"Weiter warten","Steam-Nutzungsbedingungen prüfen","Stream direkt ansehen (Desktop möglich)","Zur Bibliothek","Spielfenster auswählen"}
-                     :new String[]{"Weiter warten","Steam-Nutzungsbedingungen prüfen","Stream direkt ansehen (Desktop möglich)","Zur Bibliothek"},i->{
-                if(i==1)checkLaunchTerms(host,pin,token);
-                else if(i==2){manualPicture=true;setGamePictureVisible(true);streamView.requestFocus();}
-                else if(i==3)returnToLibrary();
-                else if(i==4)chooseGameWindow(host,pin,token,virtual);
-            },-1);
-        pictureOptions.setOnDismissListener(dialog->pictureOptions=null);
     }
     private void guardGameDisplay() {
         android.content.SharedPreferences prefs=getSharedPreferences("dolos-control-"+getIntent().getStringExtra(EXTRA_PC_UUID),MODE_PRIVATE);
@@ -1477,14 +1502,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }catch(Exception ignored){}
         final boolean virtual=getIntent().getBooleanExtra("verifyVirtualDisplay",false);
         screenKey=key;final String host=getIntent().getStringExtra(EXTRA_HOST);
-        final android.widget.Button exit=new android.widget.Button(this);exit.setText("Zur Startseite　 ·　 Spielmenü-Taste halten");exit.setAllCaps(false);
-        exit.setOnClickListener(v->{
-            if (Boolean.TRUE.equals(exit.getTag())) {
-                showPictureOptions(host,pin,token,virtual);
-            } else returnToLibrary();
-        });
-        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL);
-        lp.bottomMargin=(int)(24*getResources().getDisplayMetrics().density);launchCurtain.addView(exit,lp);
+        gameStatus.update("Verbinde …");
+        reviewTerms=()->checkLaunchTerms(host,pin,token);
+        listWindows=()->listGameWindows(host,pin,token,virtual);
         new Thread(()->{
             String nonce=getIntent().getStringExtra("managedLaunch");
             if(nonce!=null)try{
@@ -1494,7 +1514,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }catch(Exception e){runOnUiThread(()->ConsoleDock.show(this,e.getMessage(),new String[]{"Zur Startseite"},i->returnToLibrary()));return;}
             boolean previous=false,wasRunning=false;int closedSamples=0;long prepared=0;
             long waitingSince=android.os.SystemClock.elapsedRealtime();
-            boolean revealed=false,offeredPictureOptions=false,offeredWindowPicker=false;String lastTerms="";
+            boolean revealed=false;String lastTerms="";
             long baseline=0,visibleSince=0;
             SurfaceProbe probe=null;
             while(!stopCurtainMonitor){
@@ -1503,7 +1523,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     org.json.JSONObject state=ControlLink.request(host,foregroundPath(virtual),null,pin,token);
                     if(state.optBoolean("replaced")){runOnUiThread(this::returnToLibrary);return;}
                     visible=state.optBoolean("visible");stage=state.optString("stage");
-                    if(!closingGame&&!state.isNull("terms")){
+                    boolean hasTerms=!state.isNull("terms")&&!state.optString("terms").isEmpty();
+                    if(hasTerms!=termsAvailable)runOnUiThread(()->termsAvailable=hasTerms);
+                    if(!closingGame&&hasTerms){
                         String terms=state.optString("terms");
                         if(!terms.isEmpty()&&!terms.equals(lastTerms)){
                             lastTerms=terms;runOnUiThread(()->{if(!stopCurtainMonitor&&!closingGame&&!isFinishing())checkLaunchTerms(host,pin,token);});
@@ -1553,31 +1575,26 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 final boolean show=revealed;
                 if(show)waitingSince=android.os.SystemClock.elapsedRealtime();
                 boolean decoderStalled=visible&&!show&&now-visibleSince>=14000;
-                final boolean offerOptions=decoderStalled&&!offeredPictureOptions;
-                if(!visible||show)offeredPictureOptions=false;
-                else if(offerOptions)offeredPictureOptions=true;
-                final boolean delayed=!show&&android.os.SystemClock.elapsedRealtime()-waitingSince>22000;
-                final boolean canChoose=!visible&&now-waitingSince>=WINDOW_PICKER_DELAY_MS;
-                final boolean offerWindowPicker=canChoose&&!offeredWindowPicker;
-                if(show)offeredWindowPicker=false;
-                else if(offerWindowPicker)offeredWindowPicker=true;
-                final boolean gameRunning=wasRunning,waitingForDecoder=visible&&!show;final String launchStage=stage;
-                final boolean changed=previous!=visible;runOnUiThread(()->{
+                final boolean delayed=!show&&(decoderStalled||now-waitingSince>22000);
+                final boolean gameRunning=wasRunning,waitingForDecoder=visible&&!show;
+                final String launchStage=stage;
+                final boolean changed=previous!=visible;
+                runOnUiThread(()->{
                     if(stopCurtainMonitor||closingGame||isFinishing())return;
-                    windowPickerAvailable=canChoose;
-                    if(delayed&&!launchStage.isEmpty())exit.setText(launchStage+"　 ·　 Zur Startseite");
-                    else if(delayed)exit.setText(gameRunning?"Spiel läuft · Warte auf das Bild am Stream-Display　 ·　 Zur Startseite":"Warte auf das Spielfenster　 ·　 Startdialog prüfen");
-                    exit.setTag(delayed);
-                    if(delayed && waitingForDecoder)exit.setText("Spielfenster bereit · Videobild prüfen");
-                    else if(delayed && gameRunning)exit.setText("Spiel läuft · Bildoptionen öffnen");
-                    if(canChoose)exit.setText("Spielfenster auswählen · Bildoptionen");
-                    if(show){manualPicture=false;if(pictureOptions!=null)pictureOptions.dismiss();}
-                    if((offerOptions||offerWindowPicker)&&!manualPicture)showPictureOptions(host,pin,token,virtual);
+                    delayedPicture=delayed;
+                    if(!show){
+                        gameStatus.update(!delayed?"Verbinde …":waitingForDecoder?"Warte auf das Videobild":
+                                !launchStage.isEmpty()?launchStage:gameRunning?"Spiel läuft · Bild ausstehend":"Warte auf das Spielfenster");
+                    }
+                    if(show){
+                        manualPicture=false;
+                        if(waitingForGame&&pictureOptions!=null)pictureOptions.dismiss();
+                    }
                     if(manualPicture)return;
                     boolean covered=launchCurtain.getVisibility()==View.VISIBLE;
                     setGamePictureVisible(show);
                     if(show){if(changed||covered)streamView.requestFocus();}
-                    else if(changed)exit.requestFocus();
+
                 });
                 previous=visible;
                 // Poll briefly through the first frames, then keep the normal low-rate monitor.
@@ -1608,7 +1625,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private void endConsoleSession() {
         ConsoleDock.show(this,"Spiel verlassen?",new String[]{"Weiterspielen","Spiel beenden"},which->{
                 if(which==0||closingGame)return;
-                closingGame=true;manualPicture=false;setGamePictureVisible(false);
+                closingGame=true;manualPicture=false;setGamePictureVisible(false);gameStatus.closing(true);
                 Intent launch=getIntent();
                 new Thread(()->{
                     try {
@@ -1641,7 +1658,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         if(http.getCurrentGame(http.getServerInfo(true))==getIntent().getIntExtra(EXTRA_APP_ID,0) && !http.quitApp()) throw new java.io.IOException("Sitzung konnte nicht beendet werden");
                         runOnUiThread(this::returnToLibrary);
                     } catch(Exception e) {
-                        runOnUiThread(()->{closingGame=false;Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();});
+                        runOnUiThread(()->{closingGame=false;gameStatus.closing(false);Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();});
                     }
                 }).start();
             });
@@ -1653,17 +1670,37 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         else super.onBackPressed();
     }
 
-    private void showStreamOptions() {
-        String[] options={"Fortsetzen","Lautstärke","Stream-Statistik","Stream trennen","Spiel beenden"};
-        ConsoleDock.show(this,options,index->{
-                if(index==1) ((android.media.AudioManager)getSystemService(AUDIO_SERVICE))
-                    .adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,android.media.AudioManager.ADJUST_SAME,android.media.AudioManager.FLAG_SHOW_UI);
-                if(index==2) { prefConfig.enablePerfOverlay=!prefConfig.enablePerfOverlay;
-                    performanceOverlayView.setVisibility(prefConfig.enablePerfOverlay?View.VISIBLE:View.GONE); }
-                if(index==3) finish();
-                if(index==4) endConsoleSession();
+    private boolean restoreWindowFocus;
+    private void showStreamOptions(){ showStreamOptions(false); }
+
+    private void showStreamOptions(boolean restore){
+        if(isFinishing()||closingGame||checkingTerms||pictureOptions!=null||stopCurtainMonitor)return;
+        boolean waiting=waitingForGame;
+        boolean query=connected&&listWindows!=null&&(!waiting||delayedPicture);
+        GameMenu menu=new GameMenu(waiting,connected,delayedPicture,query,
+                prefConfig!=null&&prefConfig.enablePerfOverlay,termsAvailable);
+        android.app.Dialog dialog=menu.show(this,gameStatus.title,index->{
+            switch(menu.actions.get(index)){
+                case STATS:
+                    prefConfig.enablePerfOverlay=!prefConfig.enablePerfOverlay;
+                    performanceOverlayView.setVisibility(prefConfig.enablePerfOverlay?View.VISIBLE:View.GONE);
+                    break;
+                case DISCONNECT: finish();break;
+                case END: endConsoleSession();break;
+                case RETURN: returnToLibrary();break;
+                case DIRECT: manualPicture=true;setGamePictureVisible(true);streamView.requestFocus();break;
+                case TERMS: if(reviewTerms!=null)reviewTerms.run();break;
+                default: break;
+            }
         });
+        trackMenu(dialog);
+        if(query){
+            restoreWindowFocus=restore;
+            listWindows.run();
+        }
     }
+
+    private Runnable reviewTerms;
 
     private static boolean isRemoteBack(KeyEvent event) {
         if (event.getKeyCode()!=KeyEvent.KEYCODE_BACK || event.isFromSource(InputDevice.SOURCE_MOUSE)) return false;
@@ -1678,6 +1715,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int key=event.getKeyCode();
+        if(key==pressedMenuKey || GameStatus.menuKey(key,waitingForGame&&gameStatus!=null)){
+            if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0)pressedMenuKey=key;
+            if(event.getAction()==KeyEvent.ACTION_UP && key==pressedMenuKey){
+                pressedMenuKey=-1;
+                if(waitingForGame&&!event.isCanceled()&&!closingGame){
+                    if(key==KeyEvent.KEYCODE_BUTTON_B)returnToLibrary();
+                    else showStreamOptions();
+                }
+            }
+            return true;
+        }
         if(connected && event.isFromSource(android.view.InputDevice.SOURCE_GAMEPAD)){
             int flags=ConsoleHome.appearance(this).getInt("faceLayout",0), mapped=key;
             if((flags&1)!=0){if(key==KeyEvent.KEYCODE_BUTTON_A)mapped=KeyEvent.KEYCODE_BUTTON_B;else if(key==KeyEvent.KEYCODE_BUTTON_B)mapped=KeyEvent.KEYCODE_BUTTON_A;}
@@ -1685,20 +1733,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             if(mapped!=key)event=new KeyEvent(event.getDownTime(),event.getEventTime(),event.getAction(),mapped,event.getRepeatCount(),event.getMetaState(),event.getDeviceId(),event.getScanCode(),event.getFlags(),event.getSource());
         }
         InputDevice inputDevice=event.getDevice();
-        boolean fromPad=inputDevice!=null&&((inputDevice.getSources()&InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD ||
+        boolean fromPad=event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
+                inputDevice!=null && ((inputDevice.getSources()&InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD ||
                 (inputDevice.getSources()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK);
+        if(fromPad && streamMenuBinding.dispatch(event,StreamMenuBinding.key(ConsoleHome.appearance(this).getInt("menuBinding",0)),
+                connected && !waitingForGame && !closingGame && pictureOptions==null,
+                super::dispatchKeyEvent,this::showStreamOptions)) return true;
         boolean remoteBack=isRemoteBack(event);
-        boolean heldStart=false;
-        int[] bindings={KeyEvent.KEYCODE_BUTTON_START,KeyEvent.KEYCODE_BUTTON_SELECT,KeyEvent.KEYCODE_BUTTON_THUMBR,KeyEvent.KEYCODE_BUTTON_THUMBL};
-        if(connected && key==bindings[ConsoleHome.appearance(this).getInt("menuBinding",0)&3]) {
-            if(event.getAction()==KeyEvent.ACTION_DOWN) return true;
-            heldStart=event.getEventTime()-event.getDownTime()>=550;
-            if(!heldStart) {
-                super.dispatchKeyEvent(KeyEvent.changeAction(event,KeyEvent.ACTION_DOWN));
-                return super.dispatchKeyEvent(event);
-            }
-        }
-        if (connected && (heldStart || remoteBack || (!fromPad && key==KeyEvent.KEYCODE_MENU))) {
+        if (connected && (remoteBack || (!fromPad && key==KeyEvent.KEYCODE_MENU))) {
             if (event.getAction()==KeyEvent.ACTION_UP && !event.isCanceled()) {
                 showStreamOptions();
             }
@@ -2644,14 +2686,19 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void connectionFailure(String title,String message){
-        if(!BuildConfig.REMOTE_BUILD||getIntent().getBooleanExtra("remoteLimited",false)){
-            Dialog.displayDialog(this,title,message,true);return;
-        }
-        new android.app.AlertDialog.Builder(this).setTitle(title).setMessage(message)
-            .setPositiveButton("Mit weniger Daten erneut versuchen",(d,w)->{
+        if(isFinishing())return;
+        gameStatus.waiting(false);
+        if(pictureOptions!=null)pictureOptions.dismiss();
+        boolean retry=BuildConfig.REMOTE_BUILD&&!getIntent().getBooleanExtra("remoteLimited",false);
+        android.widget.TextView info=new android.widget.TextView(this);
+        info.setText(message);
+        ConsoleDock.panel(this,title,info,retry?new String[]{"Mit weniger Daten erneut versuchen","Zurück"}:
+                new String[]{"Zurück"},i->{
+            if(retry&&i==0){
                 Intent next=new Intent(getIntent()).putExtra("remoteLimited",true);
                 finish();startActivity(next);
-            }).setNegativeButton("Zurück",(d,w)->finish()).setOnCancelListener(d->finish()).show();
+            }else finish();
+        },-1).setOnCancelListener(d->finish());
     }
 
     @Override

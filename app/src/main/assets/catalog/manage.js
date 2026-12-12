@@ -3,7 +3,7 @@ let controlData={},measurement=null,managePage="",lastRows="";
 let trophyData=null;
 function trophyResult(key,data){if(page==="manage"&&managePage==="Trophäen"&&product?.steamId===key){trophyData=data;lastRows="";drawManage()}}
 function manage(title){
- managePage=title;screen("manage");background(null);$("#manage").hidden=false;$("#manage h1").textContent=title;lastRows="";drawManage();
+ managePage=title;delete $("#manager").dataset.downloads;screen("manage");background(null);$("#manage").hidden=false;$("#manage h1").textContent=title;lastRows="";drawManage();
  if(title!=="Einstellungen" && title!=="Trophäen")native(title==="Downloads"?"transfers":"status");
 }
 function controlState(data){
@@ -32,14 +32,17 @@ function controlState(data){
  if(data.covers)for(const g of items){const value=data.covers[g.steamId||g.name];if(typeof value==="boolean"&&g.hasCover!==value){g.hasCover=value;coversChanged=true}}
  let stateChanged=false;
  if(data.apps)for(const g of items){
-   const before=g.state;
+   const before=g.state,transferBefore=g.transfer;
    if(!g.steamId||g.state==="shortcut")continue;
    g.originalState=g.originalState||g.state;
    const row=data.apps[g.steamId];g.state=row?.state==="installed"?"installed":g.originalState==="installed"?"cached":g.originalState;
    g.transfer=row&&["downloading","staging","waiting","paused"].includes(row.state)?row:null;
    if(g.transfer)g.state="cached";
-   stateChanged=stateChanged||before!==g.state;g.removable=g.state==="installed";
+   stateChanged=stateChanged||before!==g.state||!!transferBefore!==!!g.transfer;g.removable=g.state==="installed";
  }
+ // Live PC reports may change the next command without changing the catalog.
+ if(page==="home"&&stateChanged){refreshHomeDetails();updateHints()}
+ if(page==="product"&&product&&(stateChanged||product.transfer))refreshProduct(product);
  const atlasChanged=previousAtlas!==atlasRev;
  if(page==="store"&&stateChanged&&(filter===1||filter===2)){
    const grid=$(".grid"),focused=document.activeElement,index=[...grid.children].indexOf(focused),top=grid.scrollTop;
@@ -126,16 +129,18 @@ function drawManage(){
   }
  }
  act("Zurück",showHome);
+ const modal=!$("#center").hidden||!$("#gameOptions").hidden;
  if(downloads){
   const active=document.activeElement,inside=live.contains(active),scroller=$("#manage"),top=scroller.scrollTop;
   syncDownloads(live,block);
   if(inside&&!active.isConnected){
    const next=[...live.querySelectorAll("button")].find(b=>b.dataset.key===old)||live.querySelector("button");
    next?.focus({preventScroll:true});scroller.scrollTop=top;
-  }else if(!inside&&!live.dataset.downloads){live.querySelector("button")?.focus({preventScroll:true})}
+  }else if(!modal&&!inside&&!live.dataset.downloads){live.querySelector("button")?.focus({preventScroll:true})}
   live.dataset.downloads="1";return;
  }
  delete live.dataset.downloads;
+ if(modal)return;
  const focus=[...block.querySelectorAll("button")].find(b=>b.dataset.key===old)||block.querySelector("button");if(focus)focus.focus()
 }
 function syncDownloads(parent,source){

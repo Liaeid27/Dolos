@@ -70,7 +70,7 @@ function playFilm(video,url,silent){
 }
 function resumeAmbient(){if(page==="home")scheduleTrailer(current());else if(page==="product")scheduleTrailer(product,"product")}
 function scheduleTrailer(g,where="home"){
- stopMedia();const epoch=mediaEpoch;if(!g?.id)return;
+ stopMedia();const epoch=mediaEpoch;if(!g?.id||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
  setTimeout(()=>{if(epoch===mediaEpoch)detailsFor(g)},400);
  idleTimer=setTimeout(async()=>{
   let d=await detailsFor(g);if(!d&&window.remoteArt&&epoch===mediaEpoch){await new Promise(resolve=>setTimeout(resolve,2500));if(epoch===mediaEpoch)d=await detailsFor(g)}if(epoch!==mediaEpoch||document.hidden||page!==where||(where==="home"?selection:product?.id)!==g.id||!$("#cinema").hidden||!d?.movie||!$("#center").hidden||!$("#gameOptions").hidden)return;
@@ -99,14 +99,14 @@ function loadProduct(g){
  })
 }
 function closeCinema(){stopMedia();$("#cinema").hidden=true;$("#largeShot").hidden=true;(cinemaOrigin||$("#launch")).focus();resumeAmbient()}
-function closeOptions(){const saved=optionFocus;$("#gameOptions").hidden=true;if(saved?.isConnected)saved.focus();resumeAmbient()}
+function closeOptions(){const saved=optionFocus;$("#gameOptions").hidden=true;restoreSelection(saved)}
 function gameOptionsForFocus(){if(!$("#gameOptions").hidden){closeOptions();return}if(!$("#center").hidden||!$("#cinema").hidden)return;const id=document.activeElement?.closest("[data-id]")?.dataset.id;const g=items.find(x=>x.id===id)||(page==="product"?product:null);if(g?.id)openGameOptions(g)}
 function openGameOptions(g){
  if(!$("#cinema").hidden||!$("#center").hidden)return;
  stopMedia();optionFocus=document.activeElement;const box=$(".gameSheet");box.replaceChildren();
- const h=document.createElement("h2");h.textContent=g.name;box.append(h);
+ const h=document.createElement("h2");h.textContent=g.name;h.dataset.gameId=g.id;box.append(h);
  function add(text,fn){button(box,text,()=>{closeOptions();fn()})}
- add("Spielseite öffnen",()=>detail(g));add(download(g)?"Installieren":"Spielen",()=>playGame(g));
+ add("Spielseite öffnen",()=>detail(g));add(gameAction(g),()=>playGame(g));
  add(g.pinned?"Aus Spielen entfernen":"Zu Spielen hinzufügen",()=>{g.pinned=!g.pinned;native(g.pinned?"pin":"unpin",g.id);if(page==="home")showHome()});
  if(g.steamId)add("Speicherpfad für dieses Profil",()=>native("savepath",g.steamId));
  if(g.removable)add("Deinstallieren",()=>native("remove",g.id));

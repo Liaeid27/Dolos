@@ -43,7 +43,7 @@ public class MedleyLauncherTest {
             .putString("Renderer","test").commit();
         app.getSharedPreferences("console",0).edit().putBoolean("setup",true).putBoolean("wake",false).commit();
         if(lateHost)app.getSharedPreferences("console",0).edit().putString("host","paired-test").commit();
-        if(manual)ConsoleHome.appearance(app).edit().putString("on","dolos").commit();
+        if(manual)ConsoleHome.appearance(app).edit().putString("on","orbit").commit();
         Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
             .setPackage(app.getPackageName());
         android.content.pm.ResolveInfo entry=app.getPackageManager().resolveActivity(launcher,0);
@@ -58,7 +58,7 @@ public class MedleyLauncherTest {
         String medley="android.resource://"+pc.getPackageName()+"/"+Medley.current(pc,"dolos_medley");
         boolean uses=!manual&&Medley.available(pc,"on");
         assertEquals(uses,medley.equals(uri));
-        if(manual)assertTrue(uri.endsWith("/"+R.raw.dolos_on_compat)||uri.endsWith("/"+R.raw.dolos_on));
+        if(manual)assertTrue(uri.endsWith("/"+R.raw.orbit_on));
         // Simulate the binder's known host callback, without discovery or a network request.
         ComputerDetails paired=new ComputerDetails();
         paired.uuid="paired-test";paired.name="Wohnzimmer";
@@ -99,6 +99,44 @@ public class MedleyLauncherTest {
             }
         }
         return null;
+    }
+
+    @Test public void leanbackGamepadAndRemoteReachCatalogActions(){
+        Intent library=launch(false).putExtra("afterGame",true);
+        AppView a=Robolectric.buildActivity(AppView.class,library).setup().visible().get();
+        ConsoleHome home=ReflectionHelpers.getField(a,"home");
+        android.webkit.WebView web=home.console.web;
+        shadowOf(web).getWebViewClient().onPageFinished(web,"https://aster.invalid/index.html");
+        assertFalse(home.console.ready);
+        assertTrue(shadowOf(web).getLastEvaluatedJavascript().contains("dolosCatalogReady"));
+        shadowOf(web).getLastEvaluatedJavascriptCallback().onReceiveValue("true");
+        assertTrue(home.console.ready);
+        android.view.View decor=a.getWindow().getDecorView();
+        decor.measure(android.view.View.MeasureSpec.makeMeasureSpec(1280,android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(720,android.view.View.MeasureSpec.EXACTLY));
+        decor.layout(0,0,1280,720);
+        // The WebView provider is stubbed. Set the View bounds and ask the Android
+        // View itself for focus rather than the missing provider focus delegate.
+        web.setRight(1280);
+        web.setBottom(720);
+        assertTrue(web.isShown());
+        assertTrue((Boolean) org.robolectric.shadow.api.Shadow.directlyOn(web,android.view.View.class,
+                "requestFocus",ClassParameter.from(int.class,android.view.View.FOCUS_FORWARD),
+                ClassParameter.from(android.graphics.Rect.class,null)));
+        assertTrue("Android View has input focus",web.hasFocus());
+        int[] keys={android.view.KeyEvent.KEYCODE_BUTTON_START,android.view.KeyEvent.KEYCODE_MENU,
+            android.view.KeyEvent.KEYCODE_BUTTON_B,android.view.KeyEvent.KEYCODE_BACK,
+            android.view.KeyEvent.KEYCODE_BUTTON_L1,android.view.KeyEvent.KEYCODE_BUTTON_R1,
+            android.view.KeyEvent.KEYCODE_BUTTON_X};
+        String[] commands={"controls()","controls()","back()","back()","shoulder('home')",
+            "shoulder('store')","gameOptionsForFocus()"};
+        for(int i=0;i<keys.length;i++){
+            String before=shadowOf(web).getLastEvaluatedJavascript();
+            assertTrue("key down "+keys[i],a.dispatchKeyEvent(new android.view.KeyEvent(0,keys[i])));
+            assertEquals("no action on down "+keys[i],before,shadowOf(web).getLastEvaluatedJavascript());
+            assertTrue("key up "+keys[i],a.dispatchKeyEvent(new android.view.KeyEvent(1,keys[i])));
+            assertEquals(commands[i],shadowOf(web).getLastEvaluatedJavascript());
+        }
     }
 
     @Test public void delayedLauncherAndPowerMenuUseOnePackageAcrossProfiles() {
@@ -172,7 +210,7 @@ public class MedleyLauncherTest {
         }else assertNull(cover);
     }
 
-    @Test public void originalDolosSelectionSkipsThePrivateLoop(){
+    @Test public void manualOrbitSelectionSkipsThePrivateLoop(){
         assertFalse(launch(true).hasExtra(Medley.EXTRA));
     }
 

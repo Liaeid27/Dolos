@@ -20,7 +20,7 @@ import javax.net.ssl.HttpsURLConnection;
 
 public class ConsoleStudio extends Activity {
     private static final String ORIGIN="https://studio.invalid/";
-    static final String[] BUILTINS={"dolos","orbit","maske","stich","signet","portikus","helm","galerie"};
+    static final String[] BUILTINS={"orbit"};
     static final ExecutorService transfers=Executors.newSingleThreadExecutor();
     private WebView web;
     private SharedPreferences prefs;
@@ -86,8 +86,12 @@ public class ConsoleStudio extends Activity {
                     if("/medley.png".equals(route)&&Medley.available(ConsoleStudio.this,"on"))
                         return new WebResourceResponse("image/png",null,getResources().openRawResource(Medley.thumbnail(ConsoleStudio.this)));
                     if(route.matches("/still_[a-z]+_(on|off)\\.jpg"))return new WebResourceResponse("image/jpeg",null,getAssets().open("catalog"+route));
-                    if(Arrays.asList("/tv-keyboard.js","/studio.html","/studio.css","/studio.js","/atelier.png","/enhanced.jpg").contains(route))
-                        return new WebResourceResponse(route.endsWith(".js")?"application/javascript":route.endsWith(".css")?"text/css":route.endsWith(".html")?"text/html":route.endsWith(".jpg")?"image/jpeg":"image/png",null,getAssets().open("catalog"+route));
+                    if(Arrays.asList("/tv-keyboard.js","/studio.html","/studio.css","/studio.js").contains(route))
+                        return Catalog.packagedCode(route.endsWith(".js")?"application/javascript":route.endsWith(".css")?"text/css":"text/html",getAssets().open("catalog"+route));
+                    if("/atelier.png".equals(route)||"/enhanced.jpg".equals(route))
+                        return new WebResourceResponse(route.endsWith(".jpg")?"image/jpeg":"image/png",null,getAssets().open("catalog"+route));
+                    if("/seal.svg".equals(route))
+                        return new WebResourceResponse("image/svg+xml","UTF-8",getAssets().open("catalog/seal.svg"));
                 }catch(Exception ignored){}
                 return new WebResourceResponse("text/plain","UTF-8",404,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
             }
@@ -96,7 +100,7 @@ public class ConsoleStudio extends Activity {
             }
             public void onPageFinished(WebView v,String url){if((ORIGIN+"studio.html").equals(url)||LOCAL_STUDIO.equals(url)){js("window.tvInput="+ConsoleDock.isTV(ConsoleStudio.this));sync();}}
         });
-        StickNavigation.attach(web);web.loadUrl(ORIGIN+"studio.html");
+        StickNavigation.attach(web);web.setFocusableInTouchMode(true);web.requestFocus();web.loadUrl(ORIGIN+"studio.html");
     }
     private String asset(String name)throws IOException{
         try(InputStream in=getAssets().open("catalog/"+name);ByteArrayOutputStream out=new ByteArrayOutputStream()){
@@ -138,7 +142,10 @@ public class ConsoleStudio extends Activity {
             case "close":finish();break;
             case "pcfilm":importPcFilm();break;
             case "bluetooth":ControllerPairing.show(this);break;
-            case "menuBinding":case "faceLayout":
+            case "wifi":ControllerPairing.wifi(this);break;
+            case "menuBinding":
+                ConsoleHome.appearance(this).edit().putInt(action,(ConsoleHome.appearance(this).getInt(action,0)+1)%StreamMenuBinding.OPTIONS).apply();sync();break;
+            case "faceLayout":
                 ConsoleHome.appearance(this).edit().putInt(action,(ConsoleHome.appearance(this).getInt(action,0)+1)%4).apply();sync();break;
             case "padPrompt":
                 ConsoleHome.appearance(this).edit().putBoolean("padPrompt",!ConsoleHome.appearance(this).getBoolean("padPrompt",true)).apply();sync();break;
@@ -267,17 +274,15 @@ public class ConsoleStudio extends Activity {
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){
         int shoulder=e.getKeyCode();
         if(shoulder==android.view.KeyEvent.KEYCODE_BUTTON_L1||shoulder==android.view.KeyEvent.KEYCODE_BUTTON_R1){
-            if(e.getAction()==android.view.KeyEvent.ACTION_UP)js("nextCategory("+ (shoulder==android.view.KeyEvent.KEYCODE_BUTTON_R1?1:-1)+")");
+            if(e.getAction()==android.view.KeyEvent.ACTION_UP&&!e.isCanceled())js("nextCategory("+ (shoulder==android.view.KeyEvent.KEYCODE_BUTTON_R1?1:-1)+")");
             return true;
         }
         int k=e.getKeyCode();
         if(web.hasFocus()&&(k==android.view.KeyEvent.KEYCODE_BUTTON_A||k==android.view.KeyEvent.KEYCODE_DPAD_CENTER)){
-            if(e.getAction()==android.view.KeyEvent.ACTION_UP)web.evaluateJavascript("document.activeElement.tagName==='INPUT'",input->{
-                if("true".equals(input)){if(ConsoleDock.isTV(this))js("openTvKeyboard(document.activeElement)");else ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(web,0);}
-                else js("document.activeElement.click()");
-            });return true;
+            if(e.getAction()==android.view.KeyEvent.ACTION_UP&&!e.isCanceled())Catalog.activateFocused(this,web);
+            return true;
         }
-        if(k==android.view.KeyEvent.KEYCODE_BUTTON_B){if(e.getAction()==android.view.KeyEvent.ACTION_UP)onBackPressed();return true;}
+        if(k==android.view.KeyEvent.KEYCODE_BUTTON_B){if(e.getAction()==android.view.KeyEvent.ACTION_UP&&!e.isCanceled())onBackPressed();return true;}
         return super.dispatchKeyEvent(e);
     }
     @Override public void onBackPressed(){js("goBack()");}
