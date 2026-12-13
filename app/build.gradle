@@ -30,6 +30,37 @@ if (packDir != null) {
     packRevision = hashes.digest(index.bytes).encodeHex().toString()
 }
 
+// The optional private TV screensaver is staged outside the repository. It must
+// never ride along in Remote or in a normal build, and the original boot pack
+// manifest remains unchanged. Refuse extra files and mismatched input hashes.
+def saverDir = providers.gradleProperty("dolosSaver").orNull
+if (saverDir != null) {
+    def external = file(saverDir).canonicalFile
+    def clip = new File(external, 'raw/dolos_saver.mp4')
+    def target = clip.canonicalFile
+    def expected = providers.gradleProperty("dolosSaverSha256").orNull
+    if (external.toPath().startsWith(rootDir.canonicalFile.toPath()) ||
+            !target.toPath().startsWith(external.toPath()) || !target.isFile() ||
+            target.length() == 0 || !expected || !(expected ==~ /[0-9a-f]{64}/)) {
+        throw new GradleException("Invalid private TV saver path or SHA-256")
+    }
+    external.eachFileRecurse(groovy.io.FileType.FILES) { src ->
+        if (src.absoluteFile != clip.absoluteFile) {
+            throw new GradleException("Unexpected TV saver overlay file: " + src.name)
+        }
+    }
+    def digest = java.security.MessageDigest.getInstance('SHA-256')
+    target.withInputStream { input ->
+        byte[] chunk = new byte[65536]
+        for (int n = input.read(chunk); n >= 0; n = input.read(chunk)) {
+            digest.update(chunk, 0, n)
+        }
+    }
+    if (digest.digest().encodeHex().toString() != expected) {
+        throw new GradleException("Private TV saver SHA-256 mismatch")
+    }
+}
+
 android {
     ndkVersion "23.2.8568313"
 
@@ -42,7 +73,7 @@ android {
         targetSdk 34
 
         versionName "12.1"
-        versionCode = 353
+        versionCode = 354
         buildConfigField "boolean", "REMOTE_BUILD", "false"
         buildConfigField "String", "PACK_REVISION", '"public"'
 
@@ -100,6 +131,7 @@ android {
     }
 
     if (packDir != null) sourceSets.nonRoot.res.srcDir(new File(file(packDir), "res"))
+    if (saverDir != null) sourceSets.nonRoot.res.srcDir(file(saverDir))
 
     compileOptions {
         encoding "UTF-8"
