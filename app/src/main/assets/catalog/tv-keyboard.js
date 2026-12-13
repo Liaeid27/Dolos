@@ -14,7 +14,7 @@
    for(const key of [...chars,"⇧","Leerzeichen","Löschen","Fertig"]){
      const b=document.createElement("button");b.textContent=key;b.type="button";b.style.minHeight="2.4em";
      if(key.length>1)b.style.gridColumn="span 2";
-     b.onclick=()=>{if(key==="Fertig"){close();return}if(key==="⇧"){upper=!upper;draw();keys.children[40].focus();return}
+     b.onclick=()=>{if(key==="Fertig"){close();if(target.id==="search"&&typeof focusStoreResults==="function"&&document.querySelector(".grid .card"))focusStoreResults();return}if(key==="⇧"){upper=!upper;draw();keys.children[40].focus();return}
        target.value=key==="Löschen"?[...target.value].slice(0,-1).join(""):target.value+(key==="Leerzeichen"?" ":key);
        target.dispatchEvent(new Event("input",{bubbles:true}));preview.textContent=target.value||"Suchen";b.focus()};
      keys.append(b);

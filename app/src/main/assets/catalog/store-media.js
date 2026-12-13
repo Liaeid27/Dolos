@@ -98,22 +98,22 @@ function loadProduct(g){
   }
  })
 }
-function closeCinema(){stopMedia();$("#cinema").hidden=true;$("#largeShot").hidden=true;(cinemaOrigin||$("#launch")).focus();resumeAmbient()}
+function closeCinema(){stopMedia();$("#cinema").hidden=true;$("#largeShot").hidden=true;focusStoreButton(cinemaOrigin?.isConnected&&cinemaOrigin.offsetWidth?cinemaOrigin:$("#launch"));resumeAmbient()}
 function closeOptions(){const saved=optionFocus;$("#gameOptions").hidden=true;restoreSelection(saved)}
-function gameOptionsForFocus(){if(!$("#gameOptions").hidden){closeOptions();return}if(!$("#center").hidden||!$("#cinema").hidden)return;const id=document.activeElement?.closest("[data-id]")?.dataset.id;const g=items.find(x=>x.id===id)||(page==="product"?product:null);if(g?.id)openGameOptions(g)}
+function gameOptionsForFocus(){if($(".dolosKeys[open]")||!$("#orderPanel").hidden)return;if(!$("#gameOptions").hidden){closeOptions();return}if(!$("#center").hidden||!$("#cinema").hidden)return;const id=document.activeElement?.closest("[data-id]")?.dataset.id;const g=items.find(x=>x.id===id)||(page==="product"?product:null);if(g?.id)openGameOptions(g)}
 function openGameOptions(g){
  if(!$("#cinema").hidden||!$("#center").hidden)return;
  stopMedia();optionFocus=document.activeElement;const box=$(".gameSheet");box.replaceChildren();
  const h=document.createElement("h2");h.textContent=g.name;h.dataset.gameId=g.id;box.append(h);
  function add(text,fn){button(box,text,()=>{closeOptions();fn()})}
  add("Spielseite öffnen",()=>detail(g));add(gameAction(g),()=>playGame(g));
- add(g.pinned?"Aus Spielen entfernen":"Zu Spielen hinzufügen",()=>{g.pinned=!g.pinned;native(g.pinned?"pin":"unpin",g.id);if(page==="home")showHome()});
+ add(g.pinned?"Aus Spielen entfernen":"Zu Spielen hinzufügen",()=>{g.pinned=!g.pinned;native(g.pinned?"pin":"unpin",g.id);if(page==="home")showHome();else if(page==="product")refreshProduct(g);else if(page==="store"&&(filter===4||order===3))showStore(g.id)});
  if(g.steamId)add("Speicherpfad für dieses Profil",()=>native("savepath",g.steamId));
  if(g.removable)add("Deinstallieren",()=>native("remove",g.id));
  add("Schließen",()=>{});$("#gameOptions").hidden=false;box.querySelector("button").focus()
 }
 document.getElementById("leaveCinema").onclick=closeCinema;
 document.addEventListener("visibilitychange",()=>{if(document.hidden){stopMedia();document.getElementById("cinema").hidden=true}else resumeAmbient()});
-document.addEventListener("keydown",e=>{if(e.key.toLowerCase()==="y"&&e.target.tagName!=="INPUT"){e.preventDefault();gameOptionsForFocus()}});
+document.addEventListener("keydown",e=>{if(e.key.toLowerCase()==="y"&&e.target.tagName!=="INPUT"&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();storeSearch()}});
 
 document.addEventListener("focusin",e=>{if(page==="home"&&!e.target.closest("#rail,#hub")&&$("#gameOptions").hidden)stopMedia()});

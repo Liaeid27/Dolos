@@ -51,6 +51,7 @@ function sortStoreCards(){
  for(let i=0;i<sorted.length;i++)if(grid.children[i]!==sorted[i])grid.insertBefore(sorted[i],grid.children[i]);
  if(active!==document.activeElement&&grid.contains(active))active.focus({preventScroll:true});
  if(grid.scrollTop!==top)grid.scrollTop=top;
+ if(grid.contains(active))focusStoreButton(active);
 }
 function pcArt(g,kind){
  const rev=typeof controlData!=="undefined"&&controlData.pcArtwork?.[g?.steamId]?.[kind];
@@ -281,25 +282,142 @@ function toggleOrder(open,focus=true){
  const b=button(panel,missingLast?"Ohne Cover: am Ende":"Ohne Cover: einsortiert",()=>{missingLast=!missingLast;persist()});b.setAttribute("aria-pressed",String(missingLast));panel.children[order]?.focus()
 }
 $("#order").onclick=()=>toggleOrder($("#orderPanel").hidden);
+// Route the Store by its visible rows rather than scoring every poster in the library.
+// Keep the selected game separate from its column: the last row can be incomplete.
+function focusStoreButton(button){
+ if(!button||button.disabled||!button.offsetWidth)return;
+ button.focus({preventScroll:true});
+ if(button.classList.contains("card")){
+   const grid=button.parentElement,r=grid.getBoundingClientRect(),b=button.getBoundingClientRect();
+   const edge=parseFloat(getComputedStyle(grid).paddingTop)||0;
+   const delta=b.top<r.top+edge?b.top-r.top-edge:b.bottom>r.bottom-edge?b.bottom-r.bottom+edge:0;
+   if(Math.abs(delta)>0.5)grid.scrollTop+=delta;
+ }else button.scrollIntoView({block:"nearest",inline:"nearest"})
+}
+function focusStoreResults(){
+ const cards=$(".grid").children,id=storeFocus.get(filter);
+ focusStoreButton(Array.prototype.find.call(cards,b=>b.dataset.id===id&&!b.hidden)||$(".grid .card:not([hidden])")||$("#filters .active"))
+}
+function storeSearch(){
+ if(!$("#cinema").hidden||!$("#center").hidden||!$("#gameOptions").hidden||$(".dolosKeys[open]"))return;
+ if(page!=="store"){gameOptionsForFocus();return}
+ if(!$("#orderPanel").hidden)toggleOrder(false,false);
+ const field=$("#search");field.focus();window.openTvKeyboard?.(field)
+}
+function storeResults(){
+ const q=$("#search").value.trim().toLocaleLowerCase();
+ return items.filter(g=>g.name.toLocaleLowerCase().includes(q)&&[true,g.state==="installed",download(g),["host","shortcut"].includes(g.state),g.pinned][filter]).sort(rankGames)
+}
+function visibleButtons(selector){return [...document.querySelectorAll(selector)].filter(b=>b.offsetWidth&&!b.disabled)}
+function moveAcross(buttons,active,step){
+ const index=buttons.indexOf(active);
+ if(index>=0)focusStoreButton(buttons[index+step])
+}
+function nextVisualRow(buttons,active,y){
+ const dy=active.offsetTop,dx=active.offsetLeft+active.offsetWidth/2;
+ const next=buttons.filter(b=>y*(b.offsetTop-dy)>2);
+ next.sort((a,b)=>Math.abs(a.offsetTop-dy)-Math.abs(b.offsetTop-dy)||Math.abs(a.offsetLeft+a.offsetWidth/2-dx)-Math.abs(b.offsetLeft+b.offsetWidth/2-dx));
+ return next[0]
+}
+function storeDirection(active,[x,y]){
+ if(!$("#cinema").hidden){
+   if(x&&!$("#largeShot").hidden){
+     const shots=visibleButtons("#shots button"),i=shots.indexOf(cinemaOrigin);
+     if(i>=0&&shots.length>1)shots[(i+x+shots.length)%shots.length].click()
+   }
+   return !$("#largeShot").hidden
+ }
+ if(page!=="store"&&page!=="product")return false;
+ if(!$("#orderPanel").hidden){
+   const sort=visibleButtons("#orderPanel button");
+   if(x)moveAcross(sort,active,x);
+   else{
+     const next=nextVisualRow(sort,active,y);
+     if(next)focusStoreButton(next);
+     else if(y<0)toggleOrder(false);
+     else{toggleOrder(false,false);focusStoreButton($("#filters .active"))}
+   }
+   return true
+ }
+ if(active.closest("header")){
+   if(x)moveAcross(visibleButtons("header button"),active,x);
+   else if(y>0)focusStoreButton(page==="product"?$("#launch"):active.closest(".tools")?$("#search"):$("#order"));
+   return true
+ }
+ if(page==="product"){
+   if(active.closest(".actions,#shots")){
+     const actions=visibleButtons(".actions button"),shots=visibleButtons("#shots button");
+     const row=active.closest("#shots")?shots:actions;
+     if(x)moveAcross(row,active,x);
+     else{
+       // Narrow layouts may split the action strip over two lines.
+       const next=nextVisualRow(row,active,y);
+       if(next)focusStoreButton(next);
+       else if(y<0)focusStoreButton(row===shots?$("#launch"):$("#shop"));
+       else focusStoreButton((row===actions&&shots[0])||actionKey||quickKey)
+     }
+     return true
+   }
+   return false
+ }
+ if(active===document.body){focusStoreResults();return true}
+ if(active.closest(".storeHead")){
+   if(x){
+     if(active===$("#search")&&!active.readOnly)return false;
+     focusStoreButton(x<0?$("#order"):$("#search"))
+   }else if(y<0)focusStoreButton(active===$("#search")?$("#searchBtn"):$("#shop"));
+   else if(active===$("#search")&&active.value&&$(".grid .card"))focusStoreResults();
+   else focusStoreButton($("#filters .active"));
+   return true
+ }
+ if(active.closest("#filters")){
+   if(x)moveAcross(visibleButtons("#filters button"),active,x);
+   else if(y<0)focusStoreButton($("#order"));
+   else if($(".grid .card"))focusStoreResults();
+   else focusStoreButton($("#search"));
+   return true
+ }
+ if(!active.classList.contains("card"))return false;
+ const grid=active.parentElement,columns=Math.max(1,getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length);
+ const cards=grid.children,i=Array.prototype.indexOf.call(cards,active),start=i-i%columns;
+ if(x){
+   if(i+x>=start&&i+x<start+columns)focusStoreButton(cards[i+x])
+ }else if(y<0)focusStoreButton(cards[i-columns]||$("#filters .active"));
+ else if(start+columns<cards.length)focusStoreButton(cards[Math.min(i+columns,cards.length-1)]);
+ else focusStoreButton(actionKey?.offsetWidth?actionKey:quickKey);
+ return true
+}
 function shoulder(key){
  if(window.closeTvKeyboard?.())return;
  if(!$("#cinema").hidden||!$("#gameOptions").hidden||!$("#center").hidden){back();return}
  if(!$("#orderPanel").hidden){toggleOrder(false);return}
  if(key==="home"){showHome();return}if(key==="store"){showStore();return}
+ if(page==="product"&&detailOrigin==="store"){
+   const list=storeResults(),i=list.findIndex(g=>g.id===product?.id);
+   if(i>=0&&list.length>1){
+     const g=list[(i+(key==="next"?1:-1)+list.length)%list.length];
+     storeFocus.set(filter,g.id);detail(g)
+   }else if(i<0)showStore();
+   return
+ }
  if(page==="store"){filter=(filter+(key==="next"?1:-1)+filters.length)%filters.length;showStore()}else if(key==="next")showStore();else showHome();
 }
 const storeFocus=new Map();
 function showStore(focusId){
  if(focusId===undefined)focusId=storeFocus.get(filter);
  if(page!=="store")native("status");
- screen("store");background(null);const q=$("#search").value.trim().toLocaleLowerCase();
- const list=items.filter(g=>g.name.toLocaleLowerCase().includes(q)&&[true,g.state==="installed",download(g),["host","shortcut"].includes(g.state),g.pinned][filter]).sort(rankGames);
- document.querySelectorAll("#filters button").forEach((b,i)=>b.classList.toggle("active",i===filter));
+ screen("store");background(null);const list=storeResults();
+ document.querySelectorAll("#filters button").forEach((b,i)=>{
+   b.classList.toggle("active",i===filter);b.setAttribute("aria-pressed",String(i===filter))
+ });
  const grid=$(".grid");grid.replaceChildren();resetPosterObserver();$("#empty").hidden=!!list.length;
  for(const g of list){const b=document.createElement("button");b.className="card";b.onfocus=()=>storeFocus.set(filter,g.id);b.dataset.id=g.id;b.oncontextmenu=e=>{e.preventDefault();openGameOptions(g)};const cover=document.createElement("span");cover.className="art";art(cover,g);
  const name=document.createElement("strong");name.textContent=g.name+(g.transfer?" · "+transferLabel(g):"");b.append(cover,name);b.onclick=()=>detail(g);grid.append(b)}
  
- if(focusId!==false){const button=[...grid.children].find(b=>b.dataset.id===focusId)||grid.firstChild||$("#search");button.focus({preventScroll:true});button.scrollIntoView({block:"nearest",inline:"nearest"})}
+ if(focusId!==false){
+   const button=[...grid.children].find(b=>b.dataset.id===focusId)||grid.firstChild||$("#filters .active");
+   focusStoreButton(button)
+ }
 }
 function detail(g){if(page!=="product")detailOrigin=page;product=g;screen("product");background(g);scheduleTrailer(g,"product");loadProduct(g);renderSaveInfo();
  refreshProduct(g);$("#launch").focus();animate($(".productInfo"))
@@ -312,7 +430,7 @@ function refreshProduct(g){
  remove.hidden=!g.removable;
  if(wasFocused&&remove.hidden)$("#launch").focus()
 }
-let hasStream=false,dirtyShelf=false,detailOrigin="store",actionOrigin=null;
+let hasStream=false,dirtyShelf=false,detailOrigin="store",actionOrigin=null,storeReturn=null;
 function restoreSelection(previous){
  if(dirtyShelf){
    dirtyShelf=false;
@@ -361,12 +479,26 @@ function back(){
  if(!$("#orderPanel").hidden){toggleOrder(false);return}
  if(!$("#center").hidden){closeCenter();return}
  if(document.activeElement.closest("footer")&&actionOrigin?.isConnected){actionOrigin.focus();return}
+ if(page==="manage"&&storeReturn){
+   const saved=storeReturn;storeReturn=null;
+   const g=items.find(g=>g.id===saved.game);
+   if(saved.page==="product"&&g){
+     detail(g);detailOrigin=saved.from;
+     const target=saved.button&&document.getElementById(saved.button);
+     if(target?.closest(".actions")&&target.offsetWidth&&!target.disabled&&target.id!=="remove")target.focus()
+   }else if(saved.from==="home")showHome();
+   else showStore(saved.game);
+   return
+ }
+ if(page==="store"&&$("#search").value){
+   $("#search").value="";showStore();return
+ }
  if(page==="product"&&detailOrigin!=="home")showStore(product.id);
  else if(page!=="home")showHome();
  else controls()
 }
 function button(parent,name,callback,icon){const b=document.createElement("button");if(icon)b.innerHTML=svg(icon);b.append(document.createTextNode(name));b.onclick=callback;parent.append(b);return b}
-filters.forEach((f,i)=>button($("#filters"),f,()=>{filter=i;showStore(false)}));
+filters.forEach((f,i)=>button($("#filters"),f,()=>{filter=i;showStore()}));
 for(const [label,icon,run] of [
  ["Weiterspielen","play",()=>{const live=items.find(g=>g.running&&!download(g)&&!g.transfer);if(live)playGame(live)}],
  ["Spiele","home",showHome],["Store","bag",()=>showStore()],
@@ -378,17 +510,17 @@ for(const [label,icon,run] of [
  b.dataset.action=icon;
 }
 $("#games").onclick=showHome;$("#shop").onclick=()=>showStore();
-$("#searchBtn").onclick=()=>{showStore(false);$("#search").focus()};$("#search").oninput=()=>showStore(false);
+$("#searchBtn").onclick=()=>{showStore(false);$("#search").focus()};$("#search").oninput=()=>{showStore(false);$(".grid").scrollTop=0};
 $("#settings").onclick=()=>native("studio","appearance");$("#profile").onclick=()=>native("profile");
 $("#trophies").onclick=()=>{trophyData=null;manage("Trophäen");native("trophies",product.id)};
 $("#launch").onclick=()=>playGame(product);$("#remove").onclick=()=>{const g=product;manage("Downloads");native("remove",g.id)};
-$("#pin").onclick=()=>{product.pinned=!product.pinned;if(product.pinned)selection=product.id;native(product.pinned?"pin":"unpin",product.id);detail(product)};
+$("#pin").onclick=()=>{product.pinned=!product.pinned;if(product.pinned)selection=product.id;native(product.pinned?"pin":"unpin",product.id);refreshProduct(product);$("#pin").focus()};
 window.loadCatalog=(rows,profile,enableSound,scope="",slotKey=profile,stream=false)=>{
  hasStream=stream;
  saveScope=scope;
  const changed=slotKey!==shelfScope;
  if(changed){
-  storeFocus.clear();shelfScope=slotKey;selection="";rememberedTile=null;
+  storeReturn=null;storeFocus.clear();shelfScope=slotKey;selection="";rememberedTile=null;
   $("#gameOptions").hidden=true;$("#cinema").hidden=true;dirtyShelf=false;
   try{rememberedTile=localStorage.getItem("dolos.shelf."+slotKey)}catch(e){}
  }
@@ -467,7 +599,13 @@ function updateHints(){
    if(actionKey)actionKey.hidden=!actionOrigin||!$("#center").hidden||!$("#gameOptions").hidden
  }
  const label=page==="home"&&game?gameAction(game):"Auswählen";
- const hint=$("#hint");if(hint)hint.textContent="A / OK　"+label
+ const hint=$("#hint");if(!hint)return;
+ hint.textContent="A / OK "+(page==="store"&&game?"Spielseite":label);
+ if(page==="store"||page==="product"&&detailOrigin==="store"){
+   const shortcuts=document.createElement("span");shortcuts.className="storeShortcuts";
+   shortcuts.textContent=page==="store"?"Y  Suchen     LT / RT  Filter":"LT / RT  Spiel wechseln";
+   hint.append(shortcuts)
+ }
 }
 document.addEventListener("focusin",updateHints);
 document.addEventListener("click",()=>tone(true));document.addEventListener("focusin",()=>tone());
@@ -475,13 +613,14 @@ document.addEventListener("keydown",e=>{
  if(e.key==="Backspace"&&e.target===$("#search"))return;
  if(["Escape","BrowserBack","Backspace"].includes(e.key)){e.preventDefault();back();return}
  if(e.key==="ContextMenu"){e.preventDefault();gameOptionsForFocus();return}
- const dir={ArrowRight:[1,0],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowUp:[0,-1]}[e.key];if(!dir||e.target===$("#search")&&dir[0])return;
+ const dir={ArrowRight:[1,0],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowUp:[0,-1]}[e.key];if(!dir||e.target===$("#search")&&dir[0]&&!e.target.readOnly)return;
  const active=document.activeElement;
  if(!$("#center").hidden||!$("#gameOptions").hidden){
    e.preventDefault();
    const list=[...document.querySelectorAll(!$("#center").hidden?"#dock button":".gameSheet button")].filter(b=>b.offsetWidth&&!b.disabled);
    list[list.indexOf(active)+dir[1]]?.focus();return
  }
+ if(storeDirection(active,dir)){e.preventDefault();return}
  if(active.closest("footer")){
    e.preventDefault();
    if(dir[1]<0){
@@ -502,7 +641,7 @@ document.addEventListener("keydown",e=>{
    return;
   }
   if(active.parentElement===$("#rail")&&dir[1]<0&&(!document.body.classList.contains("enhanced")||!active.previousElementSibling||innerWidth<innerHeight)){
-   e.preventDefault();buttons[0]?.focus({preventScroll:true});return;
+   e.preventDefault();$("#games").focus({preventScroll:true});return;
   }
  }
  if(page==="manage"&&managePage==="Downloads"&&$("#gameOptions").hidden&&$("#center").hidden&&dir[1]){
@@ -524,13 +663,6 @@ document.addEventListener("keydown",e=>{
        const target=actionKey?.offsetWidth?actionKey:quickKey;
        if(target?.offsetWidth){e.preventDefault();target.focus();return}
     }
- }
- if(page==="store"&&active.classList.contains("card")&&$("#gameOptions").hidden&&$("#orderPanel").hidden){
-   const grid=active.parentElement,columns=getComputedStyle(grid).gridTemplateColumns.split(" ").length;
-   const idx=Array.prototype.indexOf.call(grid.children,active),target=grid.children[idx+dir[0]+dir[1]*columns];
-   if(dir[0]&&(!target||Math.floor(idx/columns)!==Math.floor((idx+dir[0])/columns))){e.preventDefault();return}
-   if(dir[1]>0&&!target&&actionKey?.offsetWidth){e.preventDefault();actionKey.focus();return}
-   if(target){e.preventDefault();target.focus({preventScroll:true});target.scrollIntoView({block:"nearest",inline:"nearest"});return}
  }
  const box=active.getBoundingClientRect();let best,score=Infinity;
  const scope=!$("#cinema").hidden?$("#cinema"):!$("#gameOptions").hidden?$("#gameOptions"):!$("#orderPanel").hidden?$("#orderPanel"):$("#center").hidden?document:$("#center");

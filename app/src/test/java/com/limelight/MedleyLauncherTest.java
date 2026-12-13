@@ -127,9 +127,10 @@ public class MedleyLauncherTest {
         int[] keys={android.view.KeyEvent.KEYCODE_BUTTON_START,android.view.KeyEvent.KEYCODE_MENU,
             android.view.KeyEvent.KEYCODE_BUTTON_B,android.view.KeyEvent.KEYCODE_BACK,
             android.view.KeyEvent.KEYCODE_BUTTON_L1,android.view.KeyEvent.KEYCODE_BUTTON_R1,
-            android.view.KeyEvent.KEYCODE_BUTTON_X};
+            android.view.KeyEvent.KEYCODE_BUTTON_X,android.view.KeyEvent.KEYCODE_BUTTON_Y,
+            android.view.KeyEvent.KEYCODE_BUTTON_L2,android.view.KeyEvent.KEYCODE_BUTTON_R2};
         String[] commands={"controls()","controls()","back()","back()","shoulder('home')",
-            "shoulder('store')","gameOptionsForFocus()"};
+            "shoulder('store')","gameOptionsForFocus()","storeSearch()","shoulder('previous')","shoulder('next')"};
         for(int i=0;i<keys.length;i++){
             String before=shadowOf(web).getLastEvaluatedJavascript();
             assertTrue("key down "+keys[i],a.dispatchKeyEvent(new android.view.KeyEvent(0,keys[i])));

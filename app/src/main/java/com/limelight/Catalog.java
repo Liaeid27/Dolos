@@ -342,7 +342,10 @@ final class Catalog {
                 web.evaluateJavascript("shoulder('"+route+"')",null);
             }return true;
         }
-        if(key==KeyEvent.KEYCODE_BUTTON_X || key==KeyEvent.KEYCODE_BUTTON_Y){if(activate)web.evaluateJavascript("gameOptionsForFocus()",null);return true;}
+        if(key==KeyEvent.KEYCODE_BUTTON_X || key==KeyEvent.KEYCODE_BUTTON_Y){
+            if(activate)web.evaluateJavascript(key==KeyEvent.KEYCODE_BUTTON_Y?"storeSearch()":"gameOptionsForFocus()",null);
+            return true;
+        }
         if(key==KeyEvent.KEYCODE_MENU || key==KeyEvent.KEYCODE_BUTTON_START || key==KeyEvent.KEYCODE_BUTTON_MODE){
             if(activate)web.evaluateJavascript("controls()",null);return true;
         }

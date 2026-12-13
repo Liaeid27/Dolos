@@ -3,6 +3,13 @@ let controlData={},measurement=null,managePage="",lastRows="";
 let trophyData=null;
 function trophyResult(key,data){if(page==="manage"&&managePage==="Trophäen"&&product?.steamId===key){trophyData=data;lastRows="";drawManage()}}
 function manage(title){
+ if(page!=="manage"){
+   const active=document.activeElement;
+   storeReturn=page==="product"||page==="store"?{
+     page,game:page==="product"?product?.id:active.dataset.id||storeFocus.get(filter),
+     button:active.id,from:page==="product"?detailOrigin:"store"
+   }:null
+ }
  managePage=title;delete $("#manager").dataset.downloads;screen("manage");background(null);$("#manage").hidden=false;$("#manage h1").textContent=title;lastRows="";drawManage();
  if(title!=="Einstellungen" && title!=="Trophäen")native(title==="Downloads"?"transfers":"status");
 }
@@ -48,7 +55,7 @@ function controlState(data){
    const grid=$(".grid"),focused=document.activeElement,index=[...grid.children].indexOf(focused),top=grid.scrollTop;
    showStore(false);
    if(index>=0){const row=[...grid.children].find(card=>card.dataset.id===focused.dataset.id)||grid.children[Math.min(index,grid.children.length-1)]||$("#filters .active");row?.focus({preventScroll:true})}
-   grid.scrollTop=top;
+   grid.scrollTop=top;if(index>=0&&document.activeElement?.classList.contains("card"))focusStoreButton(document.activeElement);
  }else if(page==="home"||page==="store"){
    if(atlasChanged||changedArt.size){
      const home=page==="home",byId=new Map(items.map(g=>[g.id,g]));
@@ -81,7 +88,7 @@ function drawManage(){
    info("PC-Verwaltung",controlData.error||"Verbindung wird geprüft …");act("Verbindung aktualisieren",()=>native("status"));act("PC wecken",()=>native("wake"));act("TV koppeln",()=>native("pair"))
   }else if(managePage==="Trophäen"){
    const rows=trophyData?.rows||[];info(product.name,trophyData?.notice||(trophyData?rows.filter(r=>r.done).length+" von "+rows.length+" freigeschaltet":"Wird geladen …"));
-   for(const r of rows){const box=info(r.name,r.done?"Freigeschaltet":"Noch gesperrt");box.tabIndex=0}
+   for(const r of rows){const box=info(r.name,r.done?"Freigeschaltet":"Noch gesperrt");box.tabIndex=0;box.dataset.key="trophy:"+block.children.length}
   }else if(managePage==="Speicher"){
    for(const disk of controlData.disks||[]){const row=info("Laufwerk "+disk.name,bytes(disk.free)+" frei von "+bytes(disk.total));const m=document.createElement("progress");m.max=disk.total;m.value=disk.total-disk.free;row.append(m);
     for(const game of Object.values(controlData.apps||{}).filter(g=>g.drive===disk.drive&&g.state==="installed").sort((a,b)=>b.size-a.size)){
@@ -128,7 +135,7 @@ function drawManage(){
    act(controlData.paused?"Warteschlange fortsetzen":"Neue Aufträge anhalten",()=>native(controlData.paused?"resume":"pause"))
   }
  }
- act("Zurück",showHome);
+ act("Zurück",back);
  const modal=!$("#center").hidden||!$("#gameOptions").hidden;
  if(downloads){
   const active=document.activeElement,inside=live.contains(active),scroller=$("#manage"),top=scroller.scrollTop;
@@ -141,7 +148,8 @@ function drawManage(){
  }
  delete live.dataset.downloads;
  if(modal)return;
- const focus=[...block.querySelectorAll("button")].find(b=>b.dataset.key===old)||block.querySelector("button");if(focus)focus.focus()
+ const picks=block.querySelectorAll("button,[tabindex]");
+ const focus=[...picks].find(b=>b.dataset.key===old)||picks[0];if(focus)focus.focus()
 }
 function syncDownloads(parent,source){
  const key=(n,i)=>n.dataset.key||n.tagName+i;
