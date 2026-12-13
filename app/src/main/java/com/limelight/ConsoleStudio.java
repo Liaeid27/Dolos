@@ -31,7 +31,21 @@ public class ConsoleStudio extends Activity {
         getFragmentManager().executePendingTransactions();sendOptions();
     }
     void sendOptions(){try{js("streamOptions("+stream.model()+")");}catch(Exception e){note(message(e));}}
-    private boolean working;
+    private MenuSaver saver;
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (saver != null) saver.focus(focused);
+    }
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        return (saver != null && saver.touch(e)) || super.dispatchTouchEvent(e);
+    }
+    @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e) {
+        return (saver != null && saver.motion(e)) || super.dispatchGenericMotionEvent(e);
+    }
+    @Override protected void onResume() { super.onResume(); if (saver != null) saver.foreground(true); }
+    @Override protected void onPause() { if (saver != null) saver.foreground(false); super.onPause(); }
+    @Override protected void onDestroy() { if (saver != null) saver.foreground(false); super.onDestroy(); }
+    private boolean ready, working;
     private static final String LOCAL_STUDIO="file:///android_asset/catalog/studio.html";
 
     static void open(Activity a,String section,String uuid,String host){
@@ -58,6 +72,10 @@ public class ConsoleStudio extends Activity {
         prefs=getSharedPreferences("studio",0);web=new WebView(this);android.widget.FrameLayout root=new android.widget.FrameLayout(this);
         modelView=new android.widget.FrameLayout(this);modelView.setId(0x00da1001);modelView.setVisibility(android.view.View.GONE);
         root.addView(modelView);root.addView(web);setContentView(root);
+        saver = new MenuSaver(this, root, web, new MenuSaver.Host() {
+            public boolean ready() { return ready && !working; }
+            public void sleeping(boolean asleep) { /* No native background music in settings. */ }
+        });
         stream=(StudioPreferences)getFragmentManager().findFragmentByTag("controls");
         web.setBackgroundColor(0xff101622);web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);
@@ -86,7 +104,7 @@ public class ConsoleStudio extends Activity {
                     if("/medley.png".equals(route)&&Medley.available(ConsoleStudio.this,"on"))
                         return new WebResourceResponse("image/png",null,getResources().openRawResource(Medley.thumbnail(ConsoleStudio.this)));
                     if(route.matches("/still_[a-z]+_(on|off)\\.jpg"))return new WebResourceResponse("image/jpeg",null,getAssets().open("catalog"+route));
-                    if(Arrays.asList("/tv-keyboard.js","/studio.html","/studio.css","/studio.js").contains(route))
+                    if(Arrays.asList("/saver.js","/tv-keyboard.js","/studio.html","/studio.css","/studio.js").contains(route))
                         return Catalog.packagedCode(route.endsWith(".js")?"application/javascript":route.endsWith(".css")?"text/css":"text/html",getAssets().open("catalog"+route));
                     if("/atelier.png".equals(route)||"/enhanced.jpg".equals(route))
                         return new WebResourceResponse(route.endsWith(".jpg")?"image/jpeg":"image/png",null,getAssets().open("catalog"+route));
@@ -98,7 +116,7 @@ public class ConsoleStudio extends Activity {
             @Override public void onReceivedError(WebView v,int code,String description,String failingUrl){
                 if((ORIGIN+"studio.html").equals(failingUrl))v.post(()->v.loadUrl(LOCAL_STUDIO));
             }
-            public void onPageFinished(WebView v,String url){if((ORIGIN+"studio.html").equals(url)||LOCAL_STUDIO.equals(url)){js("window.tvInput="+ConsoleDock.isTV(ConsoleStudio.this));sync();}}
+            public void onPageFinished(WebView v,String url){if((ORIGIN+"studio.html").equals(url)||LOCAL_STUDIO.equals(url)){ready=true;js("window.tvInput="+ConsoleDock.isTV(ConsoleStudio.this));sync();}}
         });
         StickNavigation.attach(web);web.setFocusableInTouchMode(true);web.requestFocus();web.loadUrl(ORIGIN+"studio.html");
     }
@@ -123,6 +141,7 @@ public class ConsoleStudio extends Activity {
     void sync(){
         try{
             JSONObject d=new JSONObject().put("menuBinding",ConsoleHome.appearance(this).getInt("menuBinding",0)).put("faceLayout",ConsoleHome.appearance(this).getInt("faceLayout",0)).put("padPrompt",ConsoleHome.appearance(this).getBoolean("padPrompt",true)).put("tvEdition",!BuildConfig.REMOTE_BUILD).put("trailerAudio",ConsoleHome.appearance(this).getBoolean("trailerAudio",true)).put("theme",ConsoleHome.appearance(this).getString("theme","normal")).put("route",prefs.getString("route","")).put("time",ConsoleHome.appearance(this).getBoolean("time",false)).put("status",ConsoleHome.appearance(this).getBoolean("status",false)).put("recent",ConsoleHome.appearance(this).getBoolean("recent",false)).put("build",BuildConfig.VERSION_CODE).put("section",getIntent().getStringExtra("section")).put("connectedMenu",getIntent().getBooleanExtra("libraryHost",false));
+            MenuSaver.describe(this, d);
             d.put("on",Medley.choice(this,"on")).put("off",Medley.choice(this,"off"))
                 .put("medleyOn",Medley.available(this,"on")).put("medleyOff",Medley.available(this,"off"));
             JSONArray files=new JSONArray();for(String k:prefs.getAll().keySet())if(k.startsWith("file.")&&film(this,k.substring(5),"on")!=null)files.put(new JSONObject(prefs.getString(k,"{}")));
@@ -140,6 +159,12 @@ public class ConsoleStudio extends Activity {
         Uri local=film(this,key,mode);
         switch(action){
             case "close":finish();break;
+            case "saver":
+                if (MenuSaver.resource(this) != 0) {
+                    if ("play".equals(key)) saver.start(true);
+                    else { MenuSaver.change(this, key); saver.reset(); sync(); }
+                }
+                break;
             case "pcfilm":importPcFilm();break;
             case "bluetooth":ControllerPairing.show(this);break;
             case "wifi":ControllerPairing.wifi(this);break;
@@ -272,6 +297,7 @@ public class ConsoleStudio extends Activity {
         },install?"Update wird geprüft und heruntergeladen …":"GitHub und gekoppelter PC werden geprüft …");
     }
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){
+        if (saver != null && saver.key(e)) return true;
         int shoulder=e.getKeyCode();
         if(shoulder==android.view.KeyEvent.KEYCODE_BUTTON_L1||shoulder==android.view.KeyEvent.KEYCODE_BUTTON_R1){
             if(e.getAction()==android.view.KeyEvent.ACTION_UP&&!e.isCanceled())js("nextCategory("+ (shoulder==android.view.KeyEvent.KEYCODE_BUTTON_R1?1:-1)+")");
@@ -285,5 +311,5 @@ public class ConsoleStudio extends Activity {
         if(k==android.view.KeyEvent.KEYCODE_BUTTON_B){if(e.getAction()==android.view.KeyEvent.ACTION_UP&&!e.isCanceled())onBackPressed();return true;}
         return super.dispatchKeyEvent(e);
     }
-    @Override public void onBackPressed(){js("goBack()");}
+    @Override public void onBackPressed(){if (saver == null || !saver.back()) js("goBack()");}
 }

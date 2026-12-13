@@ -37,6 +37,7 @@ function stopMedia(){
 }
 let hlsScript;
 function playFilm(video,url,silent){
+ if(window.dolosIdle?.sleeping)return;
  if(!window.Hls&&url.includes(".m3u8")&&!video.canPlayType("application/vnd.apple.mpegurl")&&!window.remoteArt&&!video.dataset.nativeFallback){
    const epoch=mediaEpoch;
    if(!hlsScript)hlsScript=new Promise(resolve=>{const script=document.createElement("script");script.src="hls-light.js";script.onload=()=>resolve(!!window.Hls);script.onerror=()=>resolve(false);document.head.append(script)});
@@ -70,6 +71,7 @@ function playFilm(video,url,silent){
 }
 function resumeAmbient(){if(page==="home")scheduleTrailer(current());else if(page==="product")scheduleTrailer(product,"product")}
 function scheduleTrailer(g,where="home"){
+ if(window.dolosIdle?.sleeping)return;
  stopMedia();const epoch=mediaEpoch;if(!g?.id||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
  setTimeout(()=>{if(epoch===mediaEpoch)detailsFor(g)},400);
  idleTimer=setTimeout(async()=>{

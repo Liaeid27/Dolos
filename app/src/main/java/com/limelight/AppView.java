@@ -50,6 +50,17 @@ import android.widget.AdapterView.AdapterContextMenuInfo;
 import org.xmlpull.v1.XmlPullParserException;
 
 public class AppView extends Activity implements AdapterFragmentCallbacks {
+    private MenuSaver saver;
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (saver != null) saver.focus(focused);
+    }
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        return (saver != null && saver.touch(e)) || super.dispatchTouchEvent(e);
+    }
+    void playSaver() { if (saver != null) saver.start(true); }
+    boolean saverActive() { return saver != null && saver.active(); }
+
     private String wakeSession;
     private ConsoleHome home;
     private android.widget.ImageView startupStill;
@@ -58,6 +69,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     // the cover has faded between key-down and key-up.
     private final android.util.SparseBooleanArray coverKeys=new android.util.SparseBooleanArray();
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
+        if (saver != null && saver.key(event)) return true;
         int key=event.getKeyCode();
         boolean held=coverKeys.get(key);
         if(held||medleyCover!=null&&coverNavigation(key)){
@@ -82,11 +94,12 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
             ||key==android.view.KeyEvent.KEYCODE_SPACE||key==android.view.KeyEvent.KEYCODE_TAB;
     }
     @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent event){
+        if (saver != null && saver.motion(event)) return true;
         if(medleyCover!=null&&event.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK))return true;
         return super.dispatchGenericMotionEvent(event);
     }
     private android.widget.LinearLayout startupProgress;
-    private final Runnable pollBar=new Runnable(){public void run(){if(!inForeground||home==null)return;home.console.updateBar();home.postDelayed(this,5000);}};
+    private final Runnable pollBar=new Runnable(){public void run(){if(!inForeground||home==null||saverActive())return;home.console.updateBar();home.postDelayed(this,5000);}};
     private boolean offeredPairing;
     private void offerController(){
         if(offeredPairing||isFinishing()||isDestroyed()||!inForeground||!ConsoleDock.isTV(this)||!ConsoleHome.appearance(this).getBoolean("padPrompt",true))return;
@@ -109,7 +122,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
         startupStill=null;image.animate().alpha(0).setDuration(440).withEndAction(()->{home.removeView(image);offerController();});
     }
     private android.media.MediaPlayer ambience;
-    void setFilmAudio(boolean active){if(ambience!=null){float volume=active?0f:(BuildConfig.REMOTE_BUILD?1f:.18f);ambience.setVolume(volume,volume);}}
+    void setFilmAudio(boolean active){if(ambience!=null && !saverActive()){float volume=active?0f:(BuildConfig.REMOTE_BUILD?1f:.18f);ambience.setVolume(volume,volume);}}
     private AppGridAdapter appGridAdapter;
     private String uuidString;
     private ShortcutHelper shortcutHelper;
@@ -361,6 +374,21 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
             public void quit() { quitSession(); }
         });
         setContentView(home);
+        saver = new MenuSaver(this, home, home.console.web, new MenuSaver.Host() {
+            public boolean ready() {
+                return home.console.ready && medleyCover == null && startupStill == null;
+            }
+            public void sleeping(boolean asleep) {
+                home.removeCallbacks(pollBar);
+                if (asleep) {
+                    if (ambience != null && ambience.isPlaying()) ambience.pause();
+                } else if (inForeground) {
+                    if (ambience != null) { setFilmAudio(false); ambience.start(); }
+                    home.post(pollBar);
+                    home.refresh();
+                }
+            }
+        });
         boolean startup=!BuildConfig.REMOTE_BUILD&&!getIntent().getBooleanExtra("afterGame",false);
         if(startup && session != null && session.id.equals(getIntent().getStringExtra(Medley.EXTRA))
                 && Medley.current(this, "dolos_hold") != 0){
@@ -470,6 +498,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
         if(intent.getBooleanExtra("afterGame",false)&&home!=null)home.console.web.evaluateJavascript("showHome()",null);
     }
     @Override public void onBackPressed(){
+        if (saver != null && saver.back()) return;
         if(medleyCover!=null){finish();return;}
         if(home!=null && home.console.ready)home.console.web.evaluateJavascript("back()",null);
         else super.onBackPressed();
@@ -527,6 +556,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
 
     @Override
     protected void onDestroy() {
+        if (saver != null) saver.foreground(false);
         if(medleyCover!=null){medleyCover.dispose();medleyCover=null;}
         if(home!=null){home.console.dispose();home.link.close();home.removeView(home.console.web);home.console.web.destroy();}
         super.onDestroy();
@@ -564,6 +594,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
             if (ambience!=null) { ambience.setLooping(true); setFilmAudio(false);ambience.start(); }
         }
         inForeground = true;
+        if (saver != null) saver.foreground(true);
         if(medleyCover!=null)medleyCover.resumeCover();
         home.removeCallbacks(pollBar);home.post(pollBar);
         startComputerUpdates();
@@ -572,11 +603,12 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     @Override
     protected void onPause() {
         super.onPause();
+        inForeground = false;
+        if (saver != null) saver.foreground(false);
         if(medleyCover!=null)medleyCover.pauseCover();
         if(home!=null){home.console.web.evaluateJavascript("if(window.stopMedia)stopMedia()",null);home.console.web.onPause();}
 
         if(ambience!=null){ambience.release();ambience=null;}
-        inForeground = false;
         if (home == null) return;
         home.removeCallbacks(pollBar);
         stopComputerUpdates();

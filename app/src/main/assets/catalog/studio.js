@@ -7,7 +7,7 @@ const sources=["Alle Quellen","Dolos","Steam Deck Repo","VidSwap","Eigener PC"],
 const builtin=[["orbit","Orbit"]].flatMap(([id,title])=>["on","off"].map(mode=>({id,title,mode,source:"Dolos",author:"Dolos",image:"still_"+id+"_"+mode+".jpg"})));
 builtin.push({id:"aster",title:"ASTER · Erster Auftakt",mode:"on",source:"Dolos",author:"Dolos",image:""});
 const streamPages=["video","audio","controller","advanced"];
-const labels={homeinfo:"Startbildschirm",system:"Konsole und Verbindung",appearance:"Darstellung",library:"Start und Abschalten",themes:"Erscheinungsbild",updates:"Systemupdate",video:"Bild und Streaming",audio:"Ton",controller:"Controller und Eingabe",advanced:"Weitere Optionen"};
+const labels={saver:"Bildschirmschoner",homeinfo:"Startbildschirm",system:"Konsole und Verbindung",appearance:"Darstellung",library:"Start und Abschalten",themes:"Erscheinungsbild",updates:"Systemupdate",video:"Bild und Streaming",audio:"Ton",controller:"Controller und Eingabe",advanced:"Weitere Optionen"};
 const compact=matchMedia("(max-aspect-ratio:1/1)");
 let indexView=false;
 function mobileIndex(){
@@ -31,6 +31,23 @@ function notice(t){$("#status").textContent=t}
 function available(v){$("#install").hidden=!v;$("#install").textContent="Build "+v+" installieren"}
 function studioState(data){
  state=data;
+ const saverEntry=document.querySelector('[data-sub="saver"]');
+ if(saverEntry){
+   saverEntry.hidden=!data.saverAvailable;
+   if(data.saverAvailable){
+     const label=data.saverDelay?"Nach "+data.saverDelay+" Min.":"Nur manuell";
+     $("#saverSummary").textContent=label;
+     $("#saverDelay small").textContent=label;
+     $("#saverDelay").onclick=()=>link("saver",{id:"saverDelay"});
+     for(const id of ["saverHome","saverStore","saverSettings","saverMusic"]){
+       const el=$("#"+id);
+       el.querySelector("small").textContent=data[id]?"Ein":"Aus";
+       el.setAttribute("aria-pressed",String(!!data[id]));
+       el.onclick=()=>link("saver",{id});
+     }
+     $("#saverNow").onclick=()=>link("saver",{id:"play"});
+   }
+ }
  const bindings=["Start halten","Select halten","R3 halten","L3 halten","Nur Fernbedienung"];
  const menu=$("#menuBinding");
  if(menu){menu.textContent="Spielmenü · "+(bindings[data.menuBinding]||bindings[0]);menu.onclick=()=>link("menuBinding")}
@@ -44,14 +61,14 @@ function studioState(data){
 }
 function nextCategory(step){if(editing||!$("#filterChoices").hidden||window.closeTvKeyboard?.())return;const nav=$$("nav [data-page]");const i=nav.indexOf($("nav .active"));const b=nav[(i+step+nav.length)%nav.length];openPage(b.dataset.page);b.focus()}
 function openPage(name){
- indexView=false;document.body.classList.remove("indexView");$(".crumb").textContent=compact.matches?"Einstellungen":"Dolos";page=name;selected=null;$("#filterChoices").hidden=true;notice("");editing=null;for(const id of ["system","appearance","library","themes","homeinfo","updates","details","streamPage"]){
+ indexView=false;document.body.classList.remove("indexView");$(".crumb").textContent=compact.matches?"Einstellungen":"Dolos";page=name;selected=null;$("#filterChoices").hidden=true;notice("");editing=null;for(const id of ["system","appearance","library","themes","homeinfo","saver","updates","details","streamPage"]){
    const section=$("#"+id);
    if(section)section.hidden=id!==(streamPages.includes(name)?"streamPage":name)
  }
  $("#pairSettings").hidden=name!=="controller";
  if($("#menuHelp"))$("#menuHelp").hidden=name!=="controller";
  if(streamPages.includes(name)){renderOptions();link("stream")}
- $$("nav [data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===(["library","themes","homeinfo"].includes(name)?"appearance":name)));
+ $$("nav [data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===(["library","themes","homeinfo","saver"].includes(name)?"appearance":name)));
  $("#title").textContent=labels[name];if(name==="library")draw();
 }
 function showLocalFilms(){
@@ -102,7 +119,7 @@ function goBack(){
  if(!$("#filterChoices").hidden){$("#filterChoices").hidden=true;(filterOrigin||$("#source")).focus();return}
  if(editing){const key=editing.key;editing=null;renderOptions();$$("[data-option]").find(b=>b.dataset.option===key)?.focus();return}
  if(selected){openPage("library");const b=$$(".card").find(b=>b.dataset.key===lastKey);(b||$("#search")).focus();return}
- if(["library","themes","homeinfo"].includes(page)){
+ if(["library","themes","homeinfo","saver"].includes(page)){
    const prev=page;openPage("appearance");$$("[data-sub]").find(b=>b.dataset.sub===prev)?.focus()
  }else if(compact.matches)mobileIndex();else link("close")
 }

@@ -33,3 +33,7 @@ body .settingList small,body .card small{color:#bfc9d5}
  .sidebar h2{font-size:1.85rem}
  .settingList button{min-height:3.2rem}
 }
+
+.saverAsleep,.saverAsleep *,.saverAsleep::before,.saverAsleep::after,.saverAsleep *::before,.saverAsleep *::after{animation-play-state:paused!important}
+#saver p{font-size:.84rem;color:#bbc8d5;max-width:42rem}
+#saver button[aria-pressed=true] small{color:#f4d197}

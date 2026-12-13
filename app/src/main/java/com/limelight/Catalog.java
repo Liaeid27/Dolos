@@ -72,7 +72,7 @@ final class Catalog {
     private volatile Map<String,AppView.AppObject> entries=Collections.emptyMap();
     private static final Pattern REMOVE_TAG=Pattern.compile("\\[AC-REMOVE:([0-9]+)\\]");
     void update(){
-        if(!ready)return;
+        if(!ready || (home.host instanceof AppView && ((AppView)home.host).saverActive()))return;
         Map<String,AppView.AppObject> nextEntries=new HashMap<>();
         Set<String> removers=new HashSet<>(),seen=new HashSet<>();
         boolean session=false;
@@ -154,6 +154,8 @@ final class Catalog {
     }
     void applyTheme(){
         if(!ready)return;
+        web.evaluateJavascript("window.dolosIdle && window.dolosIdle.available("+
+                (MenuSaver.resource(home.host) != 0)+")", null);
         boolean controller=ControllerPairing.connected()!=null;
         web.evaluateJavascript("window.tvInput="+ConsoleDock.isTV(home.host)+";if(window.tvInput)document.getElementById('pairPad').hidden="+(controller||!ConsoleHome.appearance(home.host).getBoolean("padPrompt",true)),null);
         android.content.SharedPreferences settings=ConsoleHome.appearance(home.host);
@@ -254,7 +256,7 @@ final class Catalog {
                         if("/enhanced.jpg".equals(path))return new WebResourceResponse("image/jpeg",null,home.host.getAssets().open("catalog/enhanced.jpg"));
                         if("/atelier.png".equals(path))return new WebResourceResponse("image/png",null,home.host.getAssets().open("catalog/atelier.png"));
                         if("/seal.svg".equals(path))return new WebResourceResponse("image/svg+xml","UTF-8",home.host.getAssets().open("catalog/seal.svg"));
-                        if((BuildConfig.REMOTE_BUILD && "/remote-media.js".equals(path))||"/hls-light.js".equals(path)||"/store-media.js".equals(path)||"/index.html".equals(path)||"/catalog.css".equals(path)||"/tv-keyboard.js".equals(path)||"/catalog.js".equals(path)||"/motion.js".equals(path)||"/manage.js".equals(path)){
+                        if((BuildConfig.REMOTE_BUILD && "/remote-media.js".equals(path))||"/saver.js".equals(path)||"/hls-light.js".equals(path)||"/store-media.js".equals(path)||"/index.html".equals(path)||"/catalog.css".equals(path)||"/tv-keyboard.js".equals(path)||"/catalog.js".equals(path)||"/motion.js".equals(path)||"/manage.js".equals(path)){
                             return packagedCode(path.endsWith("js")?"application/javascript":path.endsWith("css")?"text/css":"text/html",
                                 home.host.getAssets().open("catalog"+path));
                         }
@@ -279,6 +281,7 @@ final class Catalog {
                     catch(android.content.ActivityNotFoundException e){Toast.makeText(home.host,"Kein Browser für den Trailer verfügbar.",Toast.LENGTH_LONG).show();}
                 }
                 else if(("filmaudio".equals(action)||"menuaudio".equals(action))&&home.host instanceof AppView)((AppView)home.host).setFilmAudio("filmaudio".equals(action));
+                else if("saver".equals(action) && home.host instanceof AppView)((AppView)home.host).playSaver();
                 else if("close".equals(action))home.host.finish();
                 else if("studio".equals(action))ConsoleStudio.open(home.host,u.getLastPathSegment(),home.host.getIntent().getStringExtra(AppView.UUID_EXTRA),home.host.getSharedPreferences("studio",0).getString("lastHost",null));
                 else if("settings".equals(action))ConsoleStudio.open(home.host,"video",home.host.getIntent().getStringExtra(AppView.UUID_EXTRA),home.host.getSharedPreferences("studio",0).getString("lastHost",null));

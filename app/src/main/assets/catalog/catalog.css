@@ -132,3 +132,8 @@ header button:focus,footer button:focus,#dock button:focus,#gameOptions .gameShe
  #center .tray,#gameOptions .gameSheet{padding:7vh 6vw}
 }
 @media(prefers-reduced-motion:reduce){*,*::after,*::before{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+.saverAsleep,.saverAsleep *,.saverAsleep::before,.saverAsleep::after,.saverAsleep *::before,.saverAsleep *::after{animation-play-state:paused!important}
+header nav #dolosSaver{display:inline-flex;align-items:center;justify-content:center;padding:.15rem;flex:none;border-radius:.32rem}
+header nav #dolosSaver[hidden],header nav #restingSeal[hidden]{display:none}
+@media(max-aspect-ratio:1/1){header nav #dolosSaver{display:none}}

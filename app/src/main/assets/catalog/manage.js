@@ -172,7 +172,7 @@ function confirmTransfer(id,name){
  button(box,"Download abbrechen",()=>{closeOptions();native("downloadcancel",id)});
  $("#gameOptions").hidden=false;box.querySelector("button").focus()
 }
-setInterval(()=>{if(!document.hidden&&page==="manage"&&!["Trophäen","Einstellungen"].includes(managePage))native(managePage==="Downloads"?"transfers":"status")},5000);
+setInterval(()=>{if(!window.dolosIdle?.sleeping&&!document.hidden&&page==="manage"&&!["Trophäen","Einstellungen"].includes(managePage))native(managePage==="Downloads"?"transfers":"status")},5000);
 
 let saveScope="";
 function renderSaveInfo(){
