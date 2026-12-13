@@ -18,6 +18,7 @@ import com.limelight.binding.video.MediaCodecDecoderRenderer;
 import com.limelight.binding.video.MediaCodecHelper;
 import com.limelight.binding.video.PerfOverlayListener;
 import com.limelight.nvstream.NvConnection;
+import com.limelight.nvstream.ResumeOnly;
 import com.limelight.nvstream.NvConnectionListener;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -148,6 +149,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private TextView performanceOverlayView;
     private FrameLayout launchCurtain;
     private volatile boolean stopCurtainMonitor;
+    private static final String EXTRA_RESUME_ONLY = "dolos.resumeOnly";
+    private volatile boolean repairChecking, repairHandoff;
+    private Thread streamStop;
+    private volatile boolean streamStopped;
+
+    private boolean isRepair() {
+        return getIntent().getBooleanExtra(EXTRA_RESUME_ONLY, false);
+    }
     private X509Certificate consoleHostCert;
 
     private MediaCodecDecoderRenderer decoderRenderer;
@@ -511,7 +520,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         conn = new NvConnection(getApplicationContext(),
                 new ComputerDetails.AddressTuple(host, port),
                 httpsPort, uniqueId, config,
-                PlatformBinding.getCryptoProvider(this), serverCert);
+                PlatformBinding.getCryptoProvider(this), serverCert,
+                isRepair() ? new ResumeOnly(getIntent().getStringExtra(EXTRA_PC_UUID)) : null);
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         keyboardTranslator = new KeyboardTranslator();
 
@@ -1506,7 +1516,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         reviewTerms=()->checkLaunchTerms(host,pin,token);
         listWindows=()->listGameWindows(host,pin,token,virtual);
         new Thread(()->{
-            String nonce=getIntent().getStringExtra("managedLaunch");
+            String nonce=isRepair()?null:getIntent().getStringExtra("managedLaunch");
             if(nonce!=null)try{
                 org.json.JSONObject launched=ControlLink.request(host,"/launch",new org.json.JSONObject().put("request",nonce).put("id",screenKey).put("profile",getIntent().getIntExtra("launchProfile",0)),pin,token);
                 gameSession=launched.optString("session",null);
@@ -1521,6 +1531,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 boolean visible=false;String stage="";
                 try{
                     org.json.JSONObject state=ControlLink.request(host,foregroundPath(virtual),null,pin,token);
+                    if(stopCurtainMonitor)return;
                     if(state.optBoolean("replaced")){runOnUiThread(this::returnToLibrary);return;}
                     visible=state.optBoolean("visible");stage=state.optString("stage");
                     boolean hasTerms=!state.isNull("terms")&&!state.optString("terms").isEmpty();
@@ -1533,10 +1544,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     }
                     if(state.optBoolean("running"))wasRunning=true;
                     if(wasRunning&&!visible&&state.has("running")&&!state.isNull("running")&&!state.optBoolean("running"))closedSamples++;else closedSamples=0;
-                    if((closedSamples>=4 || state.optBoolean("closed")) && !closingGame){
+                    if((closedSamples>=4 || state.optBoolean("closed")) && !closingGame && !repairChecking && !stopCurtainMonitor){
                         stopCurtainMonitor=true;
                         try{NvHTTP session=new NvHTTP(new ComputerDetails.AddressTuple(host,getIntent().getIntExtra(EXTRA_PORT,NvHTTP.DEFAULT_HTTP_PORT)),getIntent().getIntExtra(EXTRA_HTTPS_PORT,0),getIntent().getStringExtra(EXTRA_UNIQUEID),consoleHostCert,PlatformBinding.getCryptoProvider(this));
-                            if(session.getCurrentGame(session.getServerInfo(true))==getIntent().getIntExtra(EXTRA_APP_ID,0))session.quitApp();
+                            if(!isRepair() && !repairChecking && !repairHandoff &&
+                                    session.getCurrentGame(session.getServerInfo(true))==getIntent().getIntExtra(EXTRA_APP_ID,0))session.quitApp();
                         }catch(Exception ignored){}
                         runOnUiThread(this::returnToLibrary);return;
                     }
@@ -1674,17 +1686,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private void showStreamOptions(){ showStreamOptions(false); }
 
     private void showStreamOptions(boolean restore){
-        if(isFinishing()||closingGame||checkingTerms||pictureOptions!=null||stopCurtainMonitor)return;
+        if(isFinishing()||closingGame||checkingTerms||pictureOptions!=null||stopCurtainMonitor||repairChecking||repairHandoff)return;
         boolean waiting=waitingForGame;
         boolean query=connected&&listWindows!=null&&(!waiting||delayedPicture);
         GameMenu menu=new GameMenu(waiting,connected,delayedPicture,query,
-                prefConfig!=null&&prefConfig.enablePerfOverlay,termsAvailable);
+                prefConfig!=null&&prefConfig.enablePerfOverlay,termsAvailable,canRepair());
         android.app.Dialog dialog=menu.show(this,gameStatus.title,index->{
             switch(menu.actions.get(index)){
                 case STATS:
                     prefConfig.enablePerfOverlay=!prefConfig.enablePerfOverlay;
                     performanceOverlayView.setVisibility(prefConfig.enablePerfOverlay?View.VISIBLE:View.GONE);
                     break;
+                case REPAIR: repairStream();break;
                 case DISCONNECT: finish();break;
                 case END: endConsoleSession();break;
                 case RETURN: returnToLibrary();break;
@@ -2677,12 +2690,79 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // thread to keep things smooth for the UI. Inside moonlight-common,
             // we prevent another thread from starting a connection before and
             // during the process of stopping this one.
-            new Thread() {
-                public void run() {
-                    conn.stop();
-                }
-            }.start();
+            streamStopped=false;
+            streamStop=new Thread(()->{
+                conn.stop();
+                streamStopped=true;
+            },"Dolos-Stop-Stream");
+            streamStop.start();
         }
+    }
+
+    // A managed Steam launch can reuse the same virtual app ID for different games.
+    // It needs the PC launch-session identity, so never repair it by app ID alone.
+    private boolean canRepair(){
+        Intent source=getIntent();
+        return source!=null && !BuildConfig.REMOTE_BUILD && !isRepair() &&
+                !source.hasExtra("managedLaunch") && !screenKey.isEmpty() && consoleHostCert!=null &&
+                source.getIntExtra(EXTRA_APP_ID,0)>0 && !android.text.TextUtils.isEmpty(source.getStringExtra(EXTRA_PC_UUID));
+    }
+
+    private void repairStream(){
+        if(!canRepair()||repairChecking||repairHandoff||closingGame||returningToLibrary||isFinishing())return;
+        final boolean wasConnected=connected;
+        final Intent next=new Intent(getIntent()).putExtra(EXTRA_RESUME_ONLY,true);
+        repairChecking=true;
+        Toast.makeText(this,"Sitzung wird geprüft …",Toast.LENGTH_SHORT).show();
+        new Thread(()->{
+            boolean match=false;
+            try{
+                NvHTTP http=new NvHTTP(new ComputerDetails.AddressTuple(next.getStringExtra(EXTRA_HOST),
+                        next.getIntExtra(EXTRA_PORT,NvHTTP.DEFAULT_HTTP_PORT)), next.getIntExtra(EXTRA_HTTPS_PORT,0),
+                        next.getStringExtra(EXTRA_UNIQUEID),consoleHostCert,PlatformBinding.getCryptoProvider(this));
+                match=new ResumeOnly(next.getStringExtra(EXTRA_PC_UUID)).matches(
+                        http.getComputerDetails(http.getRecoveryServerInfo()),next.getIntExtra(EXTRA_APP_ID,0));
+            }catch(Exception unavailable){ /* No trustworthy session; leave the old stream alone. */ }
+            final boolean confirmed=match;
+            runOnUiThread(()->{
+                repairChecking=false;
+                if(isFinishing()||isDestroyed()||closingGame||returningToLibrary||connected!=wasConnected||
+                        (wasConnected&&stopCurtainMonitor))return;
+                if(!confirmed){
+                    String message="Keine passende Apollo-Sitzung. Das Spiel wurde nicht neu gestartet.";
+                    if(wasConnected)Toast.makeText(this,message,Toast.LENGTH_LONG).show();
+                    else {
+                        TextView reason=new TextView(this);
+                        reason.setText(message);
+                        ConsoleDock.panel(this,"Kein Stream verfügbar",reason,new String[]{"Zurück"},i->finish(),-1)
+                                .setOnCancelListener(d->finish());
+                    }
+                    return;
+                }
+                // Stop only this client's transport, never the PC app. A new Activity may
+                // call /resume only after the previous native client completed teardown.
+                repairHandoff=true;
+                stopCurtainMonitor=true;
+                displayedFailureDialog=true;
+                stopConnection();
+                Thread prior=streamStop;
+                new Thread(()->{
+                    try{ if(prior!=null)prior.join(8000); }
+                    catch(InterruptedException e){Thread.currentThread().interrupt();}
+                    runOnUiThread(()->{
+                        if(isFinishing()||isDestroyed()||closingGame||returningToLibrary)return;
+                        if(prior==null||prior.isAlive()||!streamStopped){
+                            Toast.makeText(this,"Der alte Stream antwortet nicht. Spiel am PC prüfen.",Toast.LENGTH_LONG).show();
+                            finish();
+                            return;
+                        }
+                        finish();
+                        startActivity(next);
+                        overridePendingTransition(0,0);
+                    });
+                },"Dolos-Resume-Handoff").start();
+            });
+        },"Dolos-Check-Session").start();
     }
 
     private void connectionFailure(String title,String message){
@@ -2690,10 +2770,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         gameStatus.waiting(false);
         if(pictureOptions!=null)pictureOptions.dismiss();
         boolean retry=BuildConfig.REMOTE_BUILD&&!getIntent().getBooleanExtra("remoteLimited",false);
+        boolean repair=canRepair() && !closingGame && !returningToLibrary && !repairChecking;
+        if(!connected)stopCurtainMonitor=true;
         android.widget.TextView info=new android.widget.TextView(this);
         info.setText(message);
         ConsoleDock.panel(this,title,info,retry?new String[]{"Mit weniger Daten erneut versuchen","Zurück"}:
-                new String[]{"Zurück"},i->{
+                repair?new String[]{"Stream wiederherstellen","Zurück"}:new String[]{"Zurück"},i->{
+            if(repair&&i==0){repairStream();return;}
             if(retry&&i==0){
                 Intent next=new Intent(getIntent()).putExtra("remoteLimited",true);
                 finish();startActivity(next);
@@ -2705,7 +2788,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     public void stageFailed(final String stage, final int portFlags, final int errorCode) {
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
-        final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
+        final int portTestResult = isRepair() ? MoonBridge.ML_TEST_RESULT_INCONCLUSIVE :
+                MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
 
         runOnUiThread(new Runnable() {
             @Override
@@ -2735,6 +2819,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         dialogText += "\n\n" + getResources().getString(R.string.nettest_text_blocked);
                     }
 
+                    if(isRepair())dialogText="Die Sitzung konnte nicht fortgesetzt werden. Spiel am PC prüfen.";
                     connectionFailure(getResources().getString(R.string.conn_error_title),dialogText);
                 }
             }
@@ -2743,6 +2828,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void connectionTerminated(final int errorCode) {
+        if(repairHandoff)return;
         if(returningToLibrary || errorCode==MoonBridge.ML_ERROR_GRACEFUL_TERMINATION && !isFinishing()){runOnUiThread(this::returnToLibrary);return;}
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.

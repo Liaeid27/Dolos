@@ -298,6 +298,25 @@ public class NvHTTP {
         }
     }
     
+    private OkHttpClient recoveryClient() {
+        return httpClientLongConnectTimeout.newBuilder()
+                .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
+                .hostnameVerifier((host, session) -> {
+                    try {
+                        java.security.cert.Certificate[] peer = session.getPeerCertificates();
+                        return peer.length > 0 && serverCert != null && serverCert.equals(peer[0]);
+                    } catch (javax.net.ssl.SSLPeerUnverifiedException e) {
+                        return false;
+                    }
+                }).build();
+    }
+
+    /** Recovery must not accept the unauthenticated pairing/discovery fallback. */
+    public String getRecoveryServerInfo() throws IOException, XmlPullParserException {
+        if (serverCert == null) throw new IOException("Keine PC-Kopplung");
+        return openHttpConnectionToString(recoveryClient(), getHttpsUrl(true), "serverinfo");
+    }
+
     public String getServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
         String resp;
 
@@ -751,7 +770,15 @@ public class NvHTTP {
         return new String(hexChars);
     }
     
+    public boolean resumeStream(ConnectionContext context, int appId, boolean enableHdr) throws IOException, XmlPullParserException {
+        return sendAppRequest(context, "resume", appId, enableHdr, recoveryClient());
+    }
+
     public boolean launchApp(ConnectionContext context, String verb, int appId, boolean enableHdr) throws IOException, XmlPullParserException {
+        return sendAppRequest(context, verb, appId, enableHdr, httpClientLongConnectNoReadTimeout);
+    }
+
+    private boolean sendAppRequest(ConnectionContext context, String verb, int appId, boolean enableHdr, OkHttpClient client) throws IOException, XmlPullParserException {
         // Using an FPS value over 60 causes SOPS to default to 720p60,
         // so force it to 0 to ensure the correct resolution is set. We
         // used to use 60 here but that locked the frame rate to 60 FPS
@@ -774,7 +801,7 @@ public class NvHTTP {
             }
         }
 
-        String xmlStr = openHttpConnectionToString(httpClientLongConnectNoReadTimeout, getHttpsUrl(true), verb,
+        String xmlStr = openHttpConnectionToString(client, getHttpsUrl(true), verb,
             "appid=" + appId +
             "&mode=" + context.negotiatedWidth + "x" + context.negotiatedHeight + "x" + fps +
             "&additionalStates=1&sops=" + (enableSops ? 1 : 0) +

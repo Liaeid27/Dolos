@@ -48,9 +48,17 @@ public class NvConnection {
     private static Semaphore connectionAllowed = new Semaphore(1);
     private final boolean isMonkey;
     private final Context appContext;
+    private final ResumeOnly repair;
 
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
     {
+        this(appContext, host, httpsPort, uniqueId, config, cryptoProvider, serverCert, null);
+    }
+
+    public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId,
+                        StreamConfiguration config, LimelightCryptoProvider cryptoProvider,
+                        X509Certificate serverCert, ResumeOnly repair) {
+        this.repair = repair;
         this.appContext = appContext;
         this.cryptoProvider = cryptoProvider;
         this.uniqueId = uniqueId;
@@ -223,7 +231,7 @@ public class NvConnection {
     {
         NvHTTP h = new NvHTTP(context.serverAddress, context.httpsPort, uniqueId, context.serverCert, cryptoProvider);
 
-        String serverInfo = h.getServerInfo(true);
+        String serverInfo = repair == null ? h.getServerInfo(true) : h.getRecoveryServerInfo();
         
         context.serverAppVersion = h.getServerVersion(serverInfo);
         if (context.serverAppVersion == null) {
@@ -297,6 +305,14 @@ public class NvConnection {
         
         NvApp app = context.streamConfig.getApp();
         
+        // Recheck identity after transport teardown. No /launch, /cancel or lookup by name.
+        if (repair != null) {
+            if (app.isInitialized() && repair.send(details, app.getAppId(),
+                    id -> h.resumeStream(context, id, context.negotiatedHdr))) return true;
+            context.connListener.displayMessage("Keine passende Sitzung mehr. Das Spiel wurde nicht neu gestartet.");
+            return false;
+        }
+
         // If the client did not provide an exact app ID, do a lookup with the applist
         if (!context.streamConfig.getApp().isInitialized()) {
             LimeLog.info("Using deprecated app lookup method - Please specify an app ID in your StreamConfiguration instead");
