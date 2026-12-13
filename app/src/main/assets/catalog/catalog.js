@@ -15,7 +15,7 @@ function shelfIdentity(g){return g.steamId?"steam."+g.steamId:String(g.id)}
 const storeTile={id:"",name:"Dolos Store"};
 function native(name,id){location.href="aster://"+name+"/"+(id||0)}
 function tone(ok=false){
- if(window.dolosIdle?.sleeping||!sound||!navigator.userActivation?.hasBeenActive)return;
+ if(window.dolosIdle?.sleeping||window.dolosIdle?.restoring||!sound||!navigator.userActivation?.hasBeenActive)return;
  try{const now=performance.now();if(now-lastTone<65)return;lastTone=now;
  context=context||new AudioContext();if(context.state==="suspended")context.resume();
  const t=context.currentTime,o=context.createOscillator(),g=context.createGain();o.type="sine";o.frequency.setValueAtTime(ok?587:783,t);o.frequency.exponentialRampToValueAtTime(ok?880:622,t+.095);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.037,t+.009);g.gain.exponentialRampToValueAtTime(.0001,t+.16);o.connect(g);g.connect(context.destination);o.start();o.stop(t+.18)}catch(e){}

@@ -166,8 +166,9 @@ final class MenuSaver {
             film = null;
             current.dispose();
             root.removeView(current);
-            web.evaluateJavascript("window.dolosIdle && window.dolosIdle.wake(" + foreground + ")", null);
+            // Queue a final catalog refresh before restoring WebView focus.
             host.sleeping(false);
+            web.evaluateJavascript("window.dolosIdle && window.dolosIdle.wake(" + foreground + ")", null);
         }
         reset();
     }
